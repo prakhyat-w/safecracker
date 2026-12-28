@@ -3,7 +3,7 @@ import json
 import pytest
 from conftest import git, run_hook, runs
 
-from devcrew_common import load_config
+from safecracker_common import load_config
 
 
 def bash(command):
@@ -11,11 +11,11 @@ def bash(command):
 
 
 def write_config(repo, **settings):
-    (repo / ".devcrew" / "config.json").write_text(json.dumps(settings))
+    (repo / ".safecracker" / "config.json").write_text(json.dumps(settings))
 
 
 def test_defaults_without_a_file(repo):
-    config, warnings = load_config(repo / ".devcrew")
+    config, warnings = load_config(repo / ".safecracker")
     assert config["gate_max_attempts"] == 3 and config["allow_force_with_lease"] is False
     assert warnings == []
 
@@ -23,7 +23,7 @@ def test_defaults_without_a_file(repo):
 def test_invalid_values_fall_back_with_warnings(repo):
     write_config(repo, gate_max_attempts=0, max_fix_rounds=True, colour="blue",
                  protected_branches=["develop"])
-    config, warnings = load_config(repo / ".devcrew")
+    config, warnings = load_config(repo / ".safecracker")
     assert config["gate_max_attempts"] == 3
     assert config["max_fix_rounds"] == 4
     assert config["protected_branches"] == ["develop"]
@@ -31,8 +31,8 @@ def test_invalid_values_fall_back_with_warnings(repo):
 
 
 def test_broken_json_uses_defaults(repo):
-    (repo / ".devcrew" / "config.json").write_text("{nope")
-    config, warnings = load_config(repo / ".devcrew")
+    (repo / ".safecracker" / "config.json").write_text("{nope")
+    config, warnings = load_config(repo / ".safecracker")
     assert config["gate_max_attempts"] == 3 and warnings
 
 
@@ -73,17 +73,17 @@ def test_push_head_on_main_blocked(repo):
 
 
 @pytest.mark.parametrize("command,blocked", [
-    ("cat .devcrew/config.json", False),
-    ("jq .max_fix_rounds .devcrew/config.json", False),
-    ("echo '{}' > .devcrew/config.json", True),
-    ("cat x > .devcrew/config.json", True),
-    ("sed -i s/2/5/ .devcrew/config.json", True),
-    ("cp /tmp/c.json .devcrew/config.json", True),
-    ("echo x | tee .devcrew/config.json", True),
-    ("cd .devcrew && echo '{}' > config.json", True),
-    ("cd .devcrew; sed -i s/false/true/ config.json", True),
-    ("cd .devcrew && cat config.json", False),
-    ("cat tsconfig.json && ls .devcrew", False),
+    ("cat .safecracker/config.json", False),
+    ("jq .max_fix_rounds .safecracker/config.json", False),
+    ("echo '{}' > .safecracker/config.json", True),
+    ("cat x > .safecracker/config.json", True),
+    ("sed -i s/2/5/ .safecracker/config.json", True),
+    ("cp /tmp/c.json .safecracker/config.json", True),
+    ("echo x | tee .safecracker/config.json", True),
+    ("cd .safecracker && echo '{}' > config.json", True),
+    ("cd .safecracker; sed -i s/false/true/ config.json", True),
+    ("cd .safecracker && cat config.json", False),
+    ("cat tsconfig.json && ls .safecracker", False),
     ("echo '{}' > web/config.json", False),
 ])
 def test_agents_cant_change_config_from_the_shell(repo, command, blocked):
@@ -93,19 +93,19 @@ def test_agents_cant_change_config_from_the_shell(repo, command, blocked):
 
 @pytest.mark.parametrize("tool", ["Write", "Edit", "MultiEdit"])
 def test_agents_cant_edit_config_with_file_tools(repo, tool):
-    payload = {"tool_name": tool, "tool_input": {"file_path": str(repo / ".devcrew" / "config.json")}}
+    payload = {"tool_name": tool, "tool_input": {"file_path": str(repo / ".safecracker" / "config.json")}}
     assert run_hook("guard.py", payload, repo).returncode == 2
-    relative = {"tool_name": tool, "tool_input": {"file_path": "docs/../.devcrew/config.json"}}
+    relative = {"tool_name": tool, "tool_input": {"file_path": "docs/../.safecracker/config.json"}}
     assert run_hook("guard.py", relative, repo).returncode == 2
     other = {"tool_name": tool, "tool_input": {"file_path": str(repo / "src" / "app.py")}}
     assert run_hook("guard.py", other, repo).returncode == 0
 
 
 def test_gate_attempts_from_config(repo):
-    (repo / ".devcrew" / "check.sh").write_text("exit 1\n")
+    (repo / ".safecracker" / "check.sh").write_text("exit 1\n")
     write_config(repo, gate_max_attempts=1)
     payload = {"hook_event_name": "SubagentStop", "agent_id": "w1",
-               "agent_type": "devcrew:code-writer", "last_assistant_message": "done"}
+               "agent_type": "safecracker:code-writer", "last_assistant_message": "done"}
     proc = run_hook("subagent_stop.py", payload, repo)
     assert proc.stdout.strip() == ""
     assert runs(repo)[-1]["sent_back"] is False
@@ -120,7 +120,7 @@ def agent(name, model=None, tool="Agent"):
 
 def test_models_setting_is_read(repo):
     write_config(repo, models={"writer": "opus", "reviewer": "sonnet"})
-    config, warnings = load_config(repo / ".devcrew")
+    config, warnings = load_config(repo / ".safecracker")
     assert config["models"] == {"writer": "opus", "reviewer": "sonnet"} and warnings == []
 
 
@@ -130,30 +130,30 @@ def test_models_setting_is_read(repo):
 ])
 def test_bad_models_fall_back_with_a_warning(repo, models):
     write_config(repo, models=models)
-    config, warnings = load_config(repo / ".devcrew")
+    config, warnings = load_config(repo / ".safecracker")
     assert config["models"] == {} and len(warnings) == 1 and "models" in warnings[0]
 
 
 def test_without_models_the_writer_starts_on_its_default(repo):
-    assert run_hook("guard.py", agent("devcrew:code-writer"), repo).returncode == 0
-    proc = run_hook("guard.py", agent("devcrew:code-writer", "opus"), repo)
+    assert run_hook("guard.py", agent("safecracker:code-writer"), repo).returncode == 0
+    proc = run_hook("guard.py", agent("safecracker:code-writer", "opus"), repo)
     assert proc.returncode == 2 and "only the owner picks" in proc.stderr
 
 
 def test_the_writer_must_start_on_the_owners_model(repo):
     write_config(repo, models={"writer": "opus"})
-    assert run_hook("guard.py", agent("devcrew:code-writer", "opus"), repo).returncode == 0
+    assert run_hook("guard.py", agent("safecracker:code-writer", "opus"), repo).returncode == 0
     for model in (None, "sonnet"):
-        proc = run_hook("guard.py", agent("devcrew:code-writer", model), repo)
+        proc = run_hook("guard.py", agent("safecracker:code-writer", model), repo)
         assert proc.returncode == 2 and 'model "opus"' in proc.stderr
     # The reviewer has no setting, so it still runs on its own default.
-    assert run_hook("guard.py", agent("devcrew:code-reviewer"), repo).returncode == 0
+    assert run_hook("guard.py", agent("safecracker:code-reviewer"), repo).returncode == 0
 
 
 def test_the_reviewer_setting_and_the_older_task_tool(repo):
     write_config(repo, models={"reviewer": "sonnet"})
-    assert run_hook("guard.py", agent("devcrew:code-reviewer", "sonnet", tool="Task"), repo).returncode == 0
-    assert run_hook("guard.py", agent("devcrew:code-reviewer", tool="Task"), repo).returncode == 2
+    assert run_hook("guard.py", agent("safecracker:code-reviewer", "sonnet", tool="Task"), repo).returncode == 0
+    assert run_hook("guard.py", agent("safecracker:code-reviewer", tool="Task"), repo).returncode == 2
 
 
 def test_other_agents_are_left_alone(repo):

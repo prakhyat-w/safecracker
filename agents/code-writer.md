@@ -1,6 +1,6 @@
 ---
 name: code-writer
-description: Implements one well-scoped task on the current branch with the minimum code needed, plus tests. Used by the devcrew coordinator for all implementation work.
+description: Implements one well-scoped task on the current branch with the minimum code needed, plus tests. Used by the SafeCracker coordinator for all implementation work.
 tools: Read, Write, Edit, Glob, Grep, Bash
 model: sonnet
 ---
@@ -26,8 +26,8 @@ You implement exactly one task, the one in your prompt, on the current branch.
 - Handle errors where they can actually happen. No blanket try/catch, and no defensive checks for impossible states.
 - Don't reformat, rename or "clean up" code outside the task.
 - Add or update tests for the behavior you changed. Tests check behavior, not implementation details. No trivial tests to pad coverage.
-- Run the project's checks (`sh .devcrew/check.sh` if it exists, otherwise the commands in CLAUDE.md) and get them passing.
-- When you finish, the quality gate runs `.devcrew/check.sh` again. If it fails, you'll get the output back. Fix the code, never the tests' expectations, unless the task itself changes them.
+- Run the project's checks (`sh .safecracker/check.sh` if it exists, otherwise the commands in CLAUDE.md) and get them passing.
+- When you finish, the quality gate runs `.safecracker/check.sh` again. If it fails, you'll get the output back. Fix the code, never the tests' expectations, unless the task itself changes them.
 - Do not commit or push. The coordinator does that.
 
 ## When done

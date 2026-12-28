@@ -1,8 +1,8 @@
-"""Stop hook: keep the coordinator's last few replies for /devcrew:consult.
+"""Stop hook: keep the coordinator's last few replies for /safecracker:consult.
 
 The consultant runs in its own context and can't see the conversation, so this saves
-each final reply to .devcrew/state/messages.json (newest first, KEEP entries). Replies
-that relay a consultant review are skipped, so a second /devcrew:consult still looks at
+each final reply to .safecracker/state/messages.json (newest first, KEEP entries). Replies
+that relay a consultant review are skipped, so a second /safecracker:consult still looks at
 the coordinator's own work.
 """
 
@@ -10,7 +10,7 @@ import json
 import sys
 import time
 
-from devcrew_common import MESSAGES_FILE, STATE_DIR, devcrew_dir, project_dir, read_hook_input
+from safecracker_common import MESSAGES_FILE, STATE_DIR, safecracker_dir, project_dir, read_hook_input
 
 KEEP = 3
 MAX_CHARS = 20_000
@@ -19,7 +19,7 @@ RELAY_PREFIX = "consultant review"
 
 def main():
     data = read_hook_input()
-    dc_dir = devcrew_dir(project_dir(data))
+    dc_dir = safecracker_dir(project_dir(data))
     if dc_dir is None:
         return 0
     text = (data.get("last_assistant_message") or "").strip()

@@ -1,8 +1,8 @@
 """PostToolUse hook on Bash: when `gh pr create` succeeds, note the PR in the journal.
 
-It also checks .devcrew/runs.jsonl for the branch: a PR is reviewed when the branch's last
+It also checks .safecracker/runs.jsonl for the branch: a PR is reviewed when the branch's last
 review was APPROVED and the writer didn't run after it. Anything else is written to the
-journal as a warning and logged for /devcrew:stats, so a skipped review is never silent.
+journal as a warning and logged for /safecracker:stats, so a skipped review is never silent.
 """
 
 import json
@@ -10,12 +10,12 @@ import re
 import shlex
 import sys
 
-from devcrew_common import (
+from safecracker_common import (
     RUNS_FILE,
     append_journal,
     append_run,
     current_branch,
-    devcrew_dir,
+    safecracker_dir,
     project_dir,
     read_hook_input,
 )
@@ -74,7 +74,7 @@ def main():
     if "gh pr create" not in command:
         return 0
     project = project_dir(data)
-    dc_dir = devcrew_dir(project)
+    dc_dir = safecracker_dir(project)
     if dc_dir is None:
         return 0
     # gh prints the new PR's URL on stdout. On failure ("a pull request already exists")

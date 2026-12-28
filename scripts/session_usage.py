@@ -5,12 +5,12 @@ The transcript total is cumulative, so stats keeps the last record per session.
 
 import sys
 
-from devcrew_common import append_run, devcrew_dir, project_dir, read_hook_input, transcript_usage
+from safecracker_common import append_run, safecracker_dir, project_dir, read_hook_input, transcript_usage
 
 
 def main():
     data = read_hook_input()
-    dc_dir = devcrew_dir(project_dir(data))
+    dc_dir = safecracker_dir(project_dir(data))
     if dc_dir is None:
         return 0
     tokens, model = transcript_usage(data.get("transcript_path"))

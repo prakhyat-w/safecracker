@@ -5,7 +5,7 @@ import sys
 import pytest
 from conftest import SCRIPTS, git, run_hook, runs
 
-CONSULTANT = "devcrew:consultant"
+CONSULTANT = "safecracker:consultant"
 
 
 def as_consultant(tool, tool_input):
@@ -28,7 +28,7 @@ def test_consultant_writes_only_the_brief(repo, path, blocked):
 
 def test_other_agents_write_anywhere(repo):
     payload = {"tool_name": "Write", "tool_input": {"file_path": str(repo / "docs" / "PLAN.md")},
-               "agent_type": "devcrew:code-writer"}
+               "agent_type": "safecracker:code-writer"}
     assert run_hook("guard.py", payload, repo).returncode == 0
 
 
@@ -75,7 +75,7 @@ def test_consultant_read_only_commands_allowed(repo, command):
 def test_consultant_everything_else_blocked(repo, command):
     proc = run_hook("guard.py", as_consultant("Bash", {"command": command}), repo)
     assert proc.returncode == 2, command
-    assert "devcrew guard" in proc.stderr
+    assert "safecracker guard" in proc.stderr
 
 
 def stop(message, session="s1"):
@@ -83,7 +83,7 @@ def stop(message, session="s1"):
 
 
 def saved(repo):
-    return json.loads((repo / ".devcrew" / "state" / "messages.json").read_text())
+    return json.loads((repo / ".safecracker" / "state" / "messages.json").read_text())
 
 
 def test_capture_keeps_three_newest_and_skips_relays(repo):
@@ -95,10 +95,10 @@ def test_capture_keeps_three_newest_and_skips_relays(repo):
     assert texts == ["Done: #3 task", "Done: #2 task", "Done: #1 task"]
 
 
-def test_capture_inactive_without_devcrew(repo):
-    (repo / ".devcrew").rmdir()
+def test_capture_inactive_without_safecracker(repo):
+    (repo / ".safecracker").rmdir()
     run_hook("capture_message.py", stop("Done"), repo)
-    assert not (repo / ".devcrew").exists()
+    assert not (repo / ".safecracker").exists()
 
 
 def context(repo):
@@ -113,7 +113,7 @@ def test_context_includes_latest_reply_owner_and_settings(repo):
     run_hook("capture_message.py", stop("Done: #3 SSRF guard\nUses ```code``` fences"), repo)
     (repo / "docs").mkdir()
     (repo / "docs" / "OWNER.md").write_text("- Goal: <a portfolio piece>\n")
-    (repo / ".devcrew" / "config.json").write_text('{"max_fix_rounds": 4, "nope": 1}')
+    (repo / ".safecracker" / "config.json").write_text('{"max_fix_rounds": 4, "nope": 1}')
     out = context(repo)
     latest = out.index("Done: #3 SSRF guard")
     assert latest < out.index("Earlier reply")
@@ -133,9 +133,9 @@ def test_context_fences_repo_data_that_others_can_write(repo):
     assert opening != -1 and out.find("````", subject) != -1
 
 
-def test_context_without_devcrew_says_to_init(repo):
-    (repo / ".devcrew").rmdir()
-    assert "/devcrew:init" in context(repo)
+def test_context_without_safecracker_says_to_init(repo):
+    (repo / ".safecracker").rmdir()
+    assert "/safecracker:init" in context(repo)
 
 
 REVIEW = """Verdict: AGREE WITH CHANGES
@@ -156,7 +156,7 @@ def test_consultant_review_is_logged(repo):
     entry = runs(repo)[-1]
     assert entry["role"] == "consultant"
     assert entry["verdict"] == "AGREE WITH CHANGES" and entry["recommendations"] == 2
-    journal = (repo / ".devcrew" / "journal.md").read_text()
+    journal = (repo / ".safecracker" / "journal.md").read_text()
     assert "Consultant review: AGREE WITH CHANGES (2 recommendations)" in journal
     assert "R2. Pin the CA bundle path" in journal
 
@@ -166,7 +166,7 @@ def test_brief_run_is_logged(repo):
                "last_assistant_message": "BRIEF UPDATED: docs/BRIEF.md\nChanges: ..."}
     run_hook("subagent_stop.py", payload, repo)
     assert runs(repo)[-1]["verdict"] == "BRIEF"
-    assert "Consultant wrote docs/BRIEF.md" in (repo / ".devcrew" / "journal.md").read_text()
+    assert "Consultant wrote docs/BRIEF.md" in (repo / ".safecracker" / "journal.md").read_text()
 
 
 def test_stats_counts_consultant_runs(repo):
@@ -174,10 +174,10 @@ def test_stats_counts_consultant_runs(repo):
         run_hook("subagent_stop.py", {"hook_event_name": "SubagentStop", "agent_id": agent_id,
                                       "agent_type": CONSULTANT,
                                       "last_assistant_message": message}, repo)
-    (repo / ".devcrew" / "check.sh").write_text("exit 0\n")
+    (repo / ".safecracker" / "check.sh").write_text("exit 0\n")
     git(repo, "checkout", "-q", "-b", "feat/1-x")
     run_hook("subagent_stop.py", {"hook_event_name": "SubagentStop", "agent_id": "w1",
-                                  "agent_type": "devcrew:code-writer"}, repo)
+                                  "agent_type": "safecracker:code-writer"}, repo)
     proc = subprocess.run([sys.executable, str(SCRIPTS / "stats.py"), "--project", str(repo)],
                           capture_output=True, text=True)
     assert "Consultant runs:** 2 (agree with changes: 1, agree: 1)" in proc.stdout
@@ -189,7 +189,7 @@ ROOT = SCRIPTS.parent
 @pytest.mark.parametrize("skill", ["consult", "brief"])
 def test_consultant_skills_fork_to_the_consultant_and_only_the_owner_runs_them(skill):
     text = (ROOT / "skills" / skill / "SKILL.md").read_text()
-    for line in ("context: fork", "agent: devcrew:consultant", "background: false",
+    for line in ("context: fork", "agent: safecracker:consultant", "background: false",
                  "disable-model-invocation: true", "$ARGUMENTS",
                  '!`sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" consult_context.py .`'):
         assert line in text, line
@@ -212,29 +212,29 @@ def consultant_stop(agent_id, message):
 def test_next_consult_sees_the_previous_review_in_full(repo):
     long_reason = "R3. Keep the redirect check — " + "because of the WHATWG parser difference " * 30
     run_hook("subagent_stop.py", consultant_stop("c1", REVIEW + long_reason + "\nTHE-END-MARKER\n"), repo)
-    saved = json.loads((repo / ".devcrew" / "state" / "consultant-last.json").read_text())
+    saved = json.loads((repo / ".safecracker" / "state" / "consultant-last.json").read_text())
     assert saved["verdict"] == "AGREE WITH CHANGES" and saved["branch"] == "main"
     out = context(repo)
-    section = out.index("## Your previous review")
+    section = out.index("## Your recent consults")
     assert "verdict AGREE WITH CHANGES" in out[section:]
     # The journal shortens recommendations; the context keeps the whole reply.
     assert "THE-END-MARKER" in out[section:]
-    assert "THE-END-MARKER" not in (repo / ".devcrew" / "journal.md").read_text()
+    assert "THE-END-MARKER" not in (repo / ".safecracker" / "journal.md").read_text()
     assert out.rfind("```text", 0, out.index("R1. Report truncation")) > section  # fenced as data
 
 
-def test_only_the_latest_consult_is_kept(repo):
+def test_recent_consults_are_all_kept_newest_first(repo):
     run_hook("subagent_stop.py", consultant_stop("c1", REVIEW), repo)
     run_hook("subagent_stop.py", consultant_stop("c2", "Verdict: AGREE\nSummary: second round\nRecommendations: none"), repo)
     out = context(repo)
-    assert "second round" in out and "R2. Pin the CA bundle path" not in out
+    assert out.index("second round") < out.index("R2. Pin the CA bundle path")
 
 
 def test_no_previous_review_section_without_one(repo):
     assert "Your previous review" not in context(repo)
     run_hook("subagent_stop.py", consultant_stop("c1", ""), repo)  # an empty reply saves nothing
     assert "Your previous review" not in context(repo)
-    state = repo / ".devcrew" / "state"
+    state = repo / ".safecracker" / "state"
     state.mkdir(exist_ok=True)
     (state / "consultant-last.json").write_text("not json")
     assert "Your previous review" not in context(repo)
@@ -243,4 +243,4 @@ def test_no_previous_review_section_without_one(repo):
 def test_very_long_previous_review_is_cut(repo):
     run_hook("subagent_stop.py", consultant_stop("c1", REVIEW + "x" * 20000), repo)
     out = context(repo)
-    assert "…[cut]" in out[out.index("## Your previous review"):]
+    assert "…[cut]" in out[out.index("## Your recent consults"):]

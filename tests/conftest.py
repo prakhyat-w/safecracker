@@ -26,17 +26,17 @@ def git(project, *args):
 
 @pytest.fixture
 def repo(tmp_path):
-    """A git repo on main with one commit and devcrew set up."""
+    """A git repo on main with one commit and safecracker set up."""
     git(tmp_path, "init", "-q", "-b", "main")
     git(tmp_path, "config", "user.email", "t@example.com")
     git(tmp_path, "config", "user.name", "Test")
     (tmp_path / "app.py").write_text("print('hi')\n")
     git(tmp_path, "add", ".")
     git(tmp_path, "commit", "-q", "-m", "init")
-    (tmp_path / ".devcrew").mkdir()
+    (tmp_path / ".safecracker").mkdir()
     return tmp_path
 
 
 def runs(project):
-    path = project / ".devcrew" / "runs.jsonl"
+    path = project / ".safecracker" / "runs.jsonl"
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []

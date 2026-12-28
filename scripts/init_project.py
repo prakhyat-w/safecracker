@@ -1,11 +1,15 @@
-"""Set up the current repository for devcrew. Safe to run more than once.
+"""Set up the current repository for safecracker. Safe to run more than once.
 
-- .devcrew/check.sh       quality gate (from the template, if missing)
-- .devcrew/config.json    devcrew's settings, with the defaults (if missing)
+- .safecracker/check.sh       quality gate (from the template, if missing)
+- .safecracker/config.json    safecracker's settings, with the defaults (if missing)
 - CLAUDE.md              project notes (from the template, if missing)
 - docs/OWNER.md          your goals and constraints, for the consultant (if missing)
-- .claude/settings.json  "agent": "devcrew:coordinator", so new sessions start as the coordinator
-- .gitignore             ignores devcrew's local run log, journal and state
+- .claude/settings.json  "agent": "safecracker:coordinator", so new sessions start as the coordinator
+- .gitignore             ignores safecracker's local run log, journal, state and consultant memory
+
+A project set up when this plugin was called devcrew has a .devcrew/ folder. init moves it to
+.safecracker/, with its journal, run log, settings and the consultant's memory, and updates the
+agent in .claude/settings.json and the lines in .gitignore.
 """
 
 import json
@@ -14,11 +18,13 @@ import stat
 import sys
 from pathlib import Path
 
-from devcrew_common import load_config
+from safecracker_common import load_config
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
-AGENT = "devcrew:coordinator"
-IGNORE_LINES = [".devcrew/state/", ".devcrew/runs.jsonl", ".devcrew/journal.md"]
+AGENT = "safecracker:coordinator"
+LEGACY_DIR = ".devcrew"
+LEGACY_AGENT = "devcrew:coordinator"
+IGNORE_LINES = [".safecracker/state/", ".safecracker/runs.jsonl", ".safecracker/journal.md", ".safecracker/consultant/"]
 
 
 def copy_if_missing(src, dest, done):
@@ -41,6 +47,11 @@ def set_default_agent(project, done):
         if not isinstance(settings, dict):
             done.append(f"skipped {path}: not a JSON object. Add \"agent\": \"{AGENT}\" yourself")
             return
+    if settings.get("agent") == LEGACY_AGENT:
+        settings["agent"] = AGENT
+        path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+        done.append(f"changed \"agent\" in {path} from {LEGACY_AGENT} to {AGENT}")
+        return
     if settings.get("agent") == AGENT:
         done.append(f"{path} already starts sessions as {AGENT}")
         return
@@ -53,6 +64,32 @@ def set_default_agent(project, done):
     done.append(f"set \"agent\": \"{AGENT}\" in {path}")
 
 
+def migrate_legacy(project, done):
+    """Move a devcrew-era .devcrew/ folder to .safecracker/, keeping everything in it."""
+    old, new = project / LEGACY_DIR, project / ".safecracker"
+    if not old.is_dir():
+        return
+    if new.exists():
+        done.append(f"warning: both {LEGACY_DIR}/ and .safecracker/ exist; left {LEGACY_DIR}/ alone. "
+                    "Move anything you need from it, then delete it")
+        return
+    old.rename(new)
+    done.append(f"moved {LEGACY_DIR}/ to .safecracker/ (journal, run log, settings and consultant memory kept). "
+                "Commit the move")
+    check = new / "check.sh"
+    if check.is_file() and LEGACY_DIR in check.read_text(encoding="utf-8", errors="replace"):
+        done.append(f"warning: .safecracker/check.sh still mentions {LEGACY_DIR}/; update those paths")
+    path = project / ".gitignore"
+    if path.is_file():
+        lines = path.read_text(encoding="utf-8").splitlines()
+        renamed = ["# safecracker" if line.strip() == "# devcrew"
+                   else ".safecracker/" + line[len(LEGACY_DIR) + 1:] if line.startswith(LEGACY_DIR + "/")
+                   else line for line in lines]
+        if renamed != lines:
+            path.write_text("\n".join(renamed) + "\n", encoding="utf-8")
+            done.append(f"updated the {LEGACY_DIR}/ lines in .gitignore")
+
+
 def update_gitignore(project, done):
     path = project / ".gitignore"
     existing = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
@@ -61,24 +98,25 @@ def update_gitignore(project, done):
         with open(path, "a", encoding="utf-8") as f:
             if existing and existing[-1].strip():
                 f.write("\n")
-            f.write("# devcrew\n" + "\n".join(missing) + "\n")
+            f.write("# safecracker\n" + "\n".join(missing) + "\n")
         done.append(f"added {', '.join(missing)} to .gitignore")
 
 
 def main(argv=None):
     project = Path((argv or sys.argv[1:] or ["."])[0]).resolve()
     done = []
-    check = project / ".devcrew" / "check.sh"
+    migrate_legacy(project, done)
+    check = project / ".safecracker" / "check.sh"
     copy_if_missing(TEMPLATES / "check.sh", check, done)
     check.chmod(check.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    copy_if_missing(TEMPLATES / "config.json", project / ".devcrew" / "config.json", done)
+    copy_if_missing(TEMPLATES / "config.json", project / ".safecracker" / "config.json", done)
     copy_if_missing(TEMPLATES / "CLAUDE.md", project / "CLAUDE.md", done)
     copy_if_missing(TEMPLATES / "OWNER.md", project / "docs" / "OWNER.md", done)
     set_default_agent(project, done)
     update_gitignore(project, done)
-    _, warnings = load_config(project / ".devcrew")
+    _, warnings = load_config(project / ".safecracker")
     done += [f"warning: {w}" for w in warnings]
-    print("devcrew init:\n" + "\n".join(f"- {line}" for line in done))
+    print("safecracker init:\n" + "\n".join(f"- {line}" for line in done))
     return 0
 
 

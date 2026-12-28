@@ -4,7 +4,7 @@
 
 # Commands
 - Install: `<cmd>`
-- All checks (the quality gate): `sh .devcrew/check.sh`
+- All checks (the quality gate): `sh .safecracker/check.sh`
 
 # Conventions
 - Default branch: `main`. All work goes on `feat/*` branches through PRs, and the owner merges.

@@ -5,7 +5,7 @@ import json
 import pytest
 from conftest import git, run_hook
 
-CONSULTANT, REVIEWER = "devcrew:consultant", "devcrew:code-reviewer"
+CONSULTANT, REVIEWER = "safecracker:consultant", "safecracker:code-reviewer"
 
 
 def bash(command, agent_type=None):
@@ -81,11 +81,11 @@ def test_grep_tool_on_env_is_blocked_but_glob_listing_is_not(feature):
 
 
 @pytest.mark.parametrize("command", [
-    'git commit -m "docs: document .devcrew/config.json settings"',
-    "git diff main -- .devcrew/config.json",
-    "ls .devcrew/config.json",
-    "git add .devcrew/config.json",
-    'sh "/plugins/devcrew/scripts/run.sh" note.py . <<\'DEVCREW_NOTE\'\nI changed .devcrew/config.json and cat .env by hand.\nDEVCREW_NOTE',
+    'git commit -m "docs: document .safecracker/config.json settings"',
+    "git diff main -- .safecracker/config.json",
+    "ls .safecracker/config.json",
+    "git add .safecracker/config.json",
+    'sh "/plugins/safecracker/scripts/run.sh" note.py . <<\'SAFECRACKER_NOTE\'\nI changed .safecracker/config.json and cat .env by hand.\nSAFECRACKER_NOTE',
     'echo ".env" >> .gitignore',
     "cp .env.example .env",
     "cat .env.local.example",
@@ -104,9 +104,9 @@ def test_overwriting_an_existing_env_is_blocked(feature):
 
 
 def test_unreadable_config_blocks_pushes(feature):
-    (feature / ".devcrew" / "config.json").write_text('{"protected_branches": ["develop"],}')
+    (feature / ".safecracker" / "config.json").write_text('{"protected_branches": ["develop"],}')
     proc = run_hook("guard.py", bash("git push origin develop"), feature)
-    assert proc.returncode == 2 and "fixes .devcrew/config.json" in proc.stderr
+    assert proc.returncode == 2 and "fixes .safecracker/config.json" in proc.stderr
     assert code(bash("git status"), feature) == 0
 
 
@@ -166,7 +166,7 @@ def test_consultant_fetches_cant_carry_data(feature):
     ("git stash", True),
     ("git reset --hard HEAD~1", True),
     ("pytest -q > results.txt", True),
-    ("sh .devcrew/check.sh", False),
+    ("sh .safecracker/check.sh", False),
     ("git diff main...HEAD", False),
     ("git stash list", False),
     ("npm test 2>&1 | tail -20", False),
@@ -179,4 +179,50 @@ def test_reviewer_is_read_only(feature, command, blocked):
 def test_hook_matcher_covers_the_new_tools():
     from conftest import ROOT
     matcher = json.loads((ROOT / "hooks" / "hooks.json").read_text())["hooks"]["PreToolUse"][0]["matcher"]
-    assert set(matcher.split("|")) >= {"Bash", "Read", "Grep", "Glob", "Write", "Edit", "WebFetch"}
+    assert set(matcher.split("|")) >= {"Bash", "Read", "Grep", "Glob", "Write", "Edit", "WebFetch", "WebSearch"}
+
+
+@pytest.mark.parametrize("agent", ["safecracker:coordinator", "safecracker:code-writer", REVIEWER])
+def test_only_the_consultant_uses_the_web(feature, agent):
+    for payload in (tool("WebSearch", agent, query="httpx latest version"),
+                    tool("WebFetch", agent, url="https://pypi.org/project/httpx/")):
+        proc = run_hook("guard.py", payload, feature)
+        assert proc.returncode == 2 and "only safecracker's consultant uses the web" in proc.stderr
+
+
+def test_the_consultant_can_search(feature):
+    for query in ("Supabase API keys sb_secret_ format", "Bitbucket https clone URL username",
+                  "python 3.13 release date", "test_hostile_homepage_work_and_summary_stay_bounded"):
+        assert code(tool("WebSearch", CONSULTANT, query=query), feature) == 0
+
+
+@pytest.mark.parametrize("query", [
+    "what is ghp_aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3z",   # a token
+    "decode c2VjcmV0LXN0dWZmLWZyb20tdGhlLXByb2plY3Q9",   # encoded data
+    "x " * 120,                                          # too long
+])
+def test_consultant_searches_cant_carry_data(feature, query):
+    proc = run_hook("guard.py", tool("WebSearch", CONSULTANT, query=query), feature)
+    assert proc.returncode == 2 and "search queries" in proc.stderr
+
+
+def test_plain_sessions_and_other_agents_keep_the_web(feature):
+    assert code(tool("WebSearch", None, query="ghp_aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3z"), feature) == 0
+    assert code(tool("WebFetch", "Explore", url="https://x.test/?q=1"), feature) == 0
+    assert code(tool("WebSearch", "other-plugin:coordinator", query="anything"), feature) == 0
+
+
+def test_the_consultant_inherits_web_tools_from_the_coordinator():
+    # The consultant runs as a fork of the coordinator's conversation and gets only the tools
+    # that conversation has, so every tool the consultant needs must be on the coordinator too.
+    from conftest import ROOT
+
+    def tools(name):
+        head = (ROOT / "agents" / f"{name}.md").read_text().split("---")[1]
+        line = next(x for x in head.splitlines() if x.startswith("tools:"))
+        return {t.strip() for t in line.split(":", 1)[1].split(",")}
+
+    assert tools("consultant") <= tools("coordinator") | {"Agent"}
+    for skill in ("consult", "brief"):
+        head = (ROOT / "skills" / skill / "SKILL.md").read_text().split("---")[1]
+        assert "WebSearch" in head and "WebFetch" in head

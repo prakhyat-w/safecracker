@@ -1,4 +1,4 @@
-"""Shared helpers for devcrew hook scripts. Standard library only."""
+"""Shared helpers for safecracker hook scripts. Standard library only."""
 
 import json
 import os
@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-DEVCREW_DIR = ".devcrew"
+SAFECRACKER_DIR = ".safecracker"
 RUNS_FILE = "runs.jsonl"
 STATE_DIR = "state"
 JOURNAL_FILE = "journal.md"
@@ -15,10 +15,10 @@ CONFIG_FILE = "config.json"
 MESSAGES_FILE = "messages.json"  # the coordinator's recent replies, in STATE_DIR
 CONSULT_FILE = "consultant-last.json"  # the consultant's last full reply, in STATE_DIR
 JOURNAL_HEADER = (
-    "# devcrew journal\n\n"
-    "Written automatically by devcrew's hooks: every review, every time the test gate "
+    "# safecracker journal\n\n"
+    "Written automatically by safecracker's hooks: every review, every time the test gate "
     "sent the writer back, every PR opened, and every consultant run. Add your own notes "
-    "with `/devcrew:note`.\n"
+    "with `/safecracker:note`.\n"
 )
 
 
@@ -27,7 +27,7 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-# Settings in .devcrew/config.json. Each key: (default, check, description).
+# Settings in .safecracker/config.json. Each key: (default, check, description).
 # The models the owner can pick per agent: the aliases the Agent tool's model parameter takes.
 MODEL_ALIASES = ("sonnet", "opus", "haiku", "fable")
 MODEL_ROLES = {"writer": "code-writer", "reviewer": "code-reviewer"}
@@ -104,13 +104,13 @@ def project_dir(hook_input):
     return Path(os.environ.get("CLAUDE_PROJECT_DIR") or hook_input.get("cwd") or os.getcwd())
 
 
-def devcrew_dir(project):
-    """Return the project's .devcrew directory, or None if devcrew isn't set up there.
+def safecracker_dir(project):
+    """Return the project's .safecracker directory, or None if safecracker isn't set up there.
 
-    Every hook is a no-op in projects without .devcrew/, so installing the plugin
+    Every hook is a no-op in projects without .safecracker/, so installing the plugin
     never changes how Claude behaves in your other repositories.
     """
-    path = project / DEVCREW_DIR
+    path = project / SAFECRACKER_DIR
     return path if path.is_dir() else None
 
 
@@ -121,7 +121,7 @@ def append_run(dc_dir, entry):
 
 
 def append_journal(dc_dir, branch, title, body=""):
-    """Append one human-readable entry to .devcrew/journal.md."""
+    """Append one human-readable entry to .safecracker/journal.md."""
     path = dc_dir / JOURNAL_FILE
     stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime())
     where = f" · `{branch}`" if branch else ""
@@ -194,6 +194,34 @@ def last_assistant_text(path):
             seen.extend(t for t in found if t not in seen)
             last_id = key
     return "\n".join(texts[last_id]) if last_id is not None else ""
+
+
+def first_user_text(path):
+    """The text of the first user message in a Claude Code transcript (JSONL), or "".
+
+    For the consultant that's the skill's prompt, which holds the owner's question.
+    """
+    if not path:
+        return ""
+    p = Path(os.path.expanduser(path))
+    if not p.is_file():
+        return ""
+    with open(p, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            msg = record.get("message") if isinstance(record, dict) else None
+            if not isinstance(msg, dict) or msg.get("role") != "user":
+                continue
+            content = msg.get("content")
+            blocks = [content] if isinstance(content, str) else content if isinstance(content, list) else []
+            text = "\n".join(b if isinstance(b, str) else b.get("text", "") for b in blocks
+                             if isinstance(b, str) or (isinstance(b, dict) and b.get("type") == "text"))
+            if text.strip():
+                return text
+    return ""
 
 
 def transcript_usage(path):

@@ -39,7 +39,7 @@ jobs:
       - name: The guard blocks a force push through the launcher
         run: |
           project="$(cygpath -u "$RUNNER_TEMP")/project"
-          mkdir -p "$project/.devcrew" && git -C "$project" init -q -b main
+          mkdir -p "$project/.safecracker" && git -C "$project" init -q -b main
           payload='{"tool_name": "Bash", "tool_input": {"command": "git commit -m \"café\" && git push --force"}}'
           status=0
           # Claude Code passes a Windows path, so the test does too.

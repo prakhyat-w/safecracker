@@ -1,12 +1,12 @@
 ---
 name: brief
-description: Have devcrew's consultant draft a new project brief or update the existing one, with research on the space, safety requirements and engineering standards. Only the owner runs it.
+description: Have SafeCracker's consultant draft a new project brief or update the existing one, with research on the space, safety requirements and engineering standards. Only the owner runs it.
 argument-hint: "[the idea, or what to change in the brief]"
 disable-model-invocation: true
 context: fork
-agent: devcrew:consultant
+agent: safecracker:consultant
 background: false
-allowed-tools: Bash(sh *consult_context.py*)
+allowed-tools: Bash(sh *consult_context.py*), WebSearch, WebFetch
 ---
 
 The project owner wants the project brief written or updated. The brief is what the coordinator plans from, so it has to be specific enough to build from without guessing.
@@ -17,7 +17,7 @@ $ARGUMENTS
 !`sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" consult_context.py .`
 
 ## Your task
-If the context above says this repository has no .devcrew/ folder, stop and tell the owner to run /devcrew:init first: devcrew's guardrails only apply where it's set up.
+If the context above says this repository has no .safecracker/ folder, stop and tell the owner to run /safecracker:init first: SafeCracker's guardrails only apply where it's set up.
 
 1. Read `docs/OWNER.md`, then the existing brief if there is one, `docs/PLAN.md`, `CLAUDE.md` and the journal. Work out what has already been decided, including decisions recorded in PLAN.md that the brief doesn't reflect yet.
 2. If the brief exists and appears under "Uncommitted changes" above, stop and reply asking the owner to commit it first, so your edits can be reviewed as a diff.
@@ -31,9 +31,9 @@ If the context above says this repository has no .devcrew/ folder, stop and tell
    - milestones, each one shippable, with an acceptance check
    - a definition of done
    Keep it as short as it can be while still answering the questions the coordinator would otherwise have to guess at. When updating, change only what needs to change.
-5. Put anything you need from the owner under `## Open questions for the owner` at the top of the brief, each with your recommended answer, so they can run /devcrew:brief again with their answers.
+5. Put anything you need from the owner under `## Open questions for the owner` at the top of the brief, each with your recommended answer, so they can run /safecracker:brief again with their answers.
 
-Reply with exactly this, and nothing before it:
+Reply with exactly this, and nothing before it, then your `## Memory` section:
 ```
 BRIEF UPDATED: <path>
 Changes: <3-6 bullets>

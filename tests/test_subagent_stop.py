@@ -9,7 +9,7 @@ PASSING_CHECK = "echo ok\n"
 def writer_stop(agent_id="w1", transcript=None):
     return {
         "hook_event_name": "SubagentStop", "session_id": "s1", "agent_id": agent_id,
-        "agent_type": "devcrew:code-writer", "agent_transcript_path": transcript,
+        "agent_type": "safecracker:code-writer", "agent_transcript_path": transcript,
         "stop_hook_active": False, "last_assistant_message": "done",
     }
 
@@ -17,12 +17,12 @@ def writer_stop(agent_id="w1", transcript=None):
 def reviewer_stop(message, agent_id="r1"):
     return {
         "hook_event_name": "SubagentStop", "session_id": "s1", "agent_id": agent_id,
-        "agent_type": "devcrew:code-reviewer", "last_assistant_message": message,
+        "agent_type": "safecracker:code-reviewer", "last_assistant_message": message,
     }
 
 
 def test_gate_sends_writer_back_then_gives_up(repo):
-    (repo / ".devcrew" / "check.sh").write_text(FAILING_CHECK)
+    (repo / ".safecracker" / "check.sh").write_text(FAILING_CHECK)
     for attempt in (1, 2):
         proc = run_hook("subagent_stop.py", writer_stop(), repo)
         decision = json.loads(proc.stdout)
@@ -32,11 +32,11 @@ def test_gate_sends_writer_back_then_gives_up(repo):
     final = run_hook("subagent_stop.py", writer_stop(), repo)
     assert final.stdout.strip() == ""
     assert [r["sent_back"] for r in runs(repo)] == [True, True, False]
-    assert not list((repo / ".devcrew" / "state").iterdir())
+    assert not list((repo / ".safecracker" / "state").iterdir())
 
 
 def test_gate_pass_resets_attempts(repo):
-    check = repo / ".devcrew" / "check.sh"
+    check = repo / ".safecracker" / "check.sh"
     check.write_text(FAILING_CHECK)
     run_hook("subagent_stop.py", writer_stop(), repo)
     check.write_text(PASSING_CHECK)
@@ -50,7 +50,7 @@ def test_writer_log_has_branch_diff_and_tokens(repo, tmp_path_factory):
     git(repo, "checkout", "-q", "-b", "feat/1-login")
     (repo / "app.py").write_text("print('hi')\nprint('login')\n")
     (repo / "new.py").write_text("a = 1\nb = 2\n")
-    (repo / ".devcrew" / "runs.jsonl").write_text("")  # devcrew's own files don't count
+    (repo / ".safecracker" / "runs.jsonl").write_text("")  # safecracker's own files don't count
     transcript = tmp_path_factory.mktemp("transcripts") / "agent.jsonl"
     msg = {"id": "m1", "model": "claude-sonnet-5-5",
            "usage": {"input_tokens": 100, "cache_read_input_tokens": 50, "output_tokens": 20}}
@@ -83,11 +83,11 @@ def test_reviewer_without_verdict_is_unknown(repo):
     assert runs(repo)[0]["verdict"] == "UNKNOWN"
 
 
-def test_inactive_without_devcrew_dir(repo):
-    (repo / ".devcrew").rmdir()
+def test_inactive_without_safecracker_dir(repo):
+    (repo / ".safecracker").rmdir()
     proc = run_hook("subagent_stop.py", writer_stop(), repo)
     assert proc.returncode == 0 and proc.stdout == ""
-    assert not (repo / ".devcrew").exists()
+    assert not (repo / ".safecracker").exists()
 
 
 def test_gate_reports_a_missing_shell_instead_of_crashing(repo, monkeypatch):
@@ -95,9 +95,9 @@ def test_gate_reports_a_missing_shell_instead_of_crashing(repo, monkeypatch):
 
     def no_shell(*args, **kwargs):
         raise FileNotFoundError("sh")
-    (repo / ".devcrew" / "check.sh").write_text("exit 0\n")
+    (repo / ".safecracker" / "check.sh").write_text("exit 0\n")
     monkeypatch.setattr(subagent_stop.subprocess, "run", no_shell)
-    gate, output = subagent_stop.run_check(repo, repo / ".devcrew", 30)
+    gate, output = subagent_stop.run_check(repo, repo / ".safecracker", 30)
     assert gate == "fail" and "couldn't run" in output
 
 
@@ -127,7 +127,7 @@ def test_review_read_from_transcript_when_the_reply_is_missing(repo, tmp_path_fa
         run_hook("subagent_stop.py", event, repo)
     assert [(r["verdict"], r["findings"], r.get("reply_missing")) for r in runs(repo)] == \
         [("CHANGES REQUIRED", ["bug"], None)] * 2
-    assert "1. [bug] a.py:3" in (repo / ".devcrew" / "journal.md").read_text()
+    assert "1. [bug] a.py:3" in (repo / ".safecracker" / "journal.md").read_text()
 
 
 def test_hook_reply_wins_over_the_transcript(repo, tmp_path_factory):
