@@ -1,6 +1,22 @@
 # Changelog
 
-All notable changes to devcrew. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+All notable changes to SafeCracker, called devcrew before 0.6.0. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [0.6.0] - 2026-12-27
+
+### Changed
+- **devcrew is now SafeCracker.** The plugin, its marketplace and its commands are renamed (`/safecracker:init`, `/safecracker:consult` and so on), the agents are `safecracker:coordinator`, `safecracker:code-writer`, `safecracker:code-reviewer` and `safecracker:consultant`, and the project folder is `.safecracker/`. `SAFECRACKER_PYTHON` replaces `DEVCREW_PYTHON`, which still works. To move a project over, install SafeCracker and run `/safecracker:init`: it moves `.devcrew/` to `.safecracker/` with the journal, run log, settings and memory, and updates `.claude/settings.json` and `.gitignore`. Until then the hooks do nothing in that project.
+
+### Added
+- **The consultant remembers.** Every `/safecracker:consult` and `/safecracker:brief` is archived in full in `.safecracker/consultant/archive/`, and each reply's `## Memory` section is added to `.safecracker/consultant/memory.md`. Each consult gets the whole memory, its last three consults in full and an index of the older ones. A memory line that files a decision as the owner's has to quote the owner's words from the question, or the hook relabels it as the consultant's own note. When the memory gets long, the consultant rewrites it shorter and the old version is archived.
+- `/safecracker:import-history` rebuilds the archive from consults made before it existed, from Claude Code's transcripts and, for older ones, the journal.
+- The guard blocks every agent from writing to `.safecracker/consultant/`; only the hooks write there. `/safecracker:init` keeps the folder out of git.
+
+### Fixed
+- The consultant couldn't search the web. It runs as a fork of the coordinator's conversation, and a fork only gets the tools that conversation has, which didn't include WebSearch, WebFetch or Edit. The coordinator now lists them, and the guard blocks the coordinator, writer and reviewer from using the web.
+- `/safecracker:consult` and `/safecracker:brief` pre-approve web search and fetch, so the consultant doesn't stop at a permission prompt it can't show you.
+- The guard now also checks the consultant's web searches: a query that's long or holds anything shaped like a key, token or encoded data is blocked, as fetched URLs with a query string already were.
+- Before the consultant lists an outside fact under "Couldn't verify", it has to search for it, and quote the error if the search fails.
 
 ## [0.5.0] - 2026-12-24
 

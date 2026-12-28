@@ -36,7 +36,7 @@ def feature(repo):
 def test_force_and_protected_pushes_are_caught_however_written(feature, command):
     proc = run_hook("guard.py", bash(command), feature)
     assert proc.returncode == 2, command
-    assert "devcrew guard" in proc.stderr
+    assert "safecracker guard" in proc.stderr
 
 
 @pytest.mark.parametrize("command", [
@@ -82,12 +82,12 @@ def test_push_hint_only_on_push_and_merge_blocks(feature):
 
 
 def test_consultant_cant_use_heredocs(feature):
-    proc = run_hook("guard.py", bash("cat <<'EOF'\nhi\nEOF", "devcrew:consultant"), feature)
+    proc = run_hook("guard.py", bash("cat <<'EOF'\nhi\nEOF", "safecracker:consultant"), feature)
     assert proc.returncode == 2
 
 
 def test_config_protection_ignores_path_case_where_the_os_does(repo, monkeypatch):
     import guard
     monkeypatch.setattr(guard.os.path, "normcase", str.lower)  # as on Windows
-    reason = guard.file_tool_reason({"file_path": str(repo / ".DEVCREW" / "Config.json")}, repo, False)
+    reason = guard.file_tool_reason({"file_path": str(repo / ".SAFECRACKER" / "Config.json")}, repo, False)
     assert reason and "only the owner" in reason

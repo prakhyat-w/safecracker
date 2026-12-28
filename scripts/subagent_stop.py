@@ -1,9 +1,9 @@
-"""SubagentStop hook for devcrew's code-writer, code-reviewer and consultant.
+"""SubagentStop hook for safecracker's code-writer, code-reviewer and consultant.
 
-code-writer: runs .devcrew/check.sh (the quality gate). If it fails, the writer is
+code-writer: runs .safecracker/check.sh (the quality gate). If it fails, the writer is
 sent back with the failing output, up to "gate_max_attempts" times (config.json, default 3).
-All agents: one line per stop is appended to .devcrew/runs.jsonl, which
-`/devcrew:stats` turns into a report, and a readable entry goes to .devcrew/journal.md.
+All agents: one line per stop is appended to .safecracker/runs.jsonl, which
+`/safecracker:stats` turns into a report, and a readable entry goes to .safecracker/journal.md.
 """
 
 import json
@@ -11,14 +11,16 @@ import re
 import subprocess
 import sys
 
-from devcrew_common import (
+from consult_memory import remember
+from safecracker_common import (
     CONSULT_FILE,
     STATE_DIR,
     append_journal,
     append_run,
     current_branch,
     default_branch,
-    devcrew_dir,
+    safecracker_dir,
+    first_user_text,
     git,
     last_assistant_text,
     load_config,
@@ -51,9 +53,9 @@ def run_check(project, dc_dir, timeout):
             encoding="utf-8", errors="replace", timeout=timeout,
         )
     except subprocess.TimeoutExpired:
-        return "fail", f".devcrew/check.sh timed out after {timeout}s"
+        return "fail", f".safecracker/check.sh timed out after {timeout}s"
     except OSError as exc:  # no `sh` on PATH
-        return "fail", f"couldn't run .devcrew/check.sh: {exc}"
+        return "fail", f"couldn't run .safecracker/check.sh: {exc}"
     output = (proc.stdout + proc.stderr).strip().splitlines()
     return ("pass" if proc.returncode == 0 else "fail"), "\n".join(output[-OUTPUT_TAIL_LINES:])
 
@@ -61,13 +63,13 @@ def run_check(project, dc_dir, timeout):
 def diff_stats(project):
     base = default_branch(project)
     merge_base = git(project, "merge-base", base, "HEAD") if base else ""
-    # devcrew's own files (.devcrew/) never count as work.
-    stat = git(project, "diff", "--shortstat", merge_base, "--", ".", ":(exclude).devcrew") if merge_base else ""
+    # safecracker's own files (.safecracker/) never count as work.
+    stat = git(project, "diff", "--shortstat", merge_base, "--", ".", ":(exclude).safecracker") if merge_base else ""
     nums = {k: 0 for k in ("files", "insertions", "deletions")}
     for count, kind in re.findall(r"(\d+) (file|insertion|deletion)", stat):
         nums[{"file": "files", "insertion": "insertions", "deletion": "deletions"}[kind]] = int(count)
     for name in git(project, "ls-files", "--others", "--exclude-standard").splitlines():
-        if not name or name.startswith(".devcrew/"):
+        if not name or name.startswith(".safecracker/"):
             continue
         path = project / name
         try:
@@ -124,7 +126,7 @@ def record_consultant(dc_dir, entry, message):
 
 
 def save_last_consult(dc_dir, entry, message):
-    """Keep the consultant's whole reply, so the next /devcrew:consult can see it. The journal
+    """Keep the consultant's whole reply, so the next /safecracker:consult can see it. The journal
     shortens each recommendation, and a follow-up question needs the reasoning behind it."""
     if not message.strip():
         return
@@ -160,7 +162,7 @@ def gate_attempt(dc_dir, agent_id):
 def main():
     data = read_hook_input()
     project = project_dir(data)
-    dc_dir = devcrew_dir(project)
+    dc_dir = safecracker_dir(project)
     if dc_dir is None:
         return 0
     agent_type = data.get("agent_type") or ""
@@ -181,7 +183,9 @@ def main():
     }
 
     if role == "consultant":
-        record_consultant(dc_dir, entry, agent_reply(data))
+        message = agent_reply(data)
+        record_consultant(dc_dir, entry, message)
+        remember(dc_dir, entry, first_user_text(data.get("agent_transcript_path")), message)
         return 0
 
     if role == "reviewer":
@@ -221,9 +225,9 @@ def main():
         print(json.dumps({
             "decision": "block",
             "reason": (
-                f"devcrew quality gate failed (attempt {attempt} of {max_attempts}). "
+                f"safecracker quality gate failed (attempt {attempt} of {max_attempts}). "
                 "Fix the failures below, then finish again. Do not weaken or skip tests "
-                f"to pass.\n\n$ sh .devcrew/check.sh\n{output}"
+                f"to pass.\n\n$ sh .safecracker/check.sh\n{output}"
             ),
         }))
     else:

@@ -29,10 +29,10 @@ def test_skips_a_python3_that_doesnt_run(tmp_path):
     assert '"tasks": 0' in proc.stdout
 
 
-def test_uses_devcrew_python_first(tmp_path):
+def test_uses_safecracker_python_first(tmp_path):
     stub(tmp_path, "python3", "exit 1")
     proc = launch(tmp_path, "stats.py", "--json", "--project", str(tmp_path),
-                  env_extra={"DEVCREW_PYTHON": sys.executable})
+                  env_extra={"SAFECRACKER_PYTHON": sys.executable})
     assert proc.returncode == 0, proc.stderr
 
 

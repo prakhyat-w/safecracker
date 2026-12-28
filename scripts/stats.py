@@ -1,4 +1,4 @@
-"""Summarize .devcrew/runs.jsonl as a Markdown report.
+"""Summarize .safecracker/runs.jsonl as a Markdown report.
 
 Usage: python3 stats.py [--project DIR] [--out FILE] [--json]
 """
@@ -9,7 +9,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from devcrew_common import DEVCREW_DIR, RUNS_FILE
+from safecracker_common import SAFECRACKER_DIR, RUNS_FILE
 
 TOKEN_KEYS = ("input", "cache_write", "cache_read", "output")
 
@@ -145,16 +145,16 @@ def total_input(tok):
 
 def render(s):
     if not s["tasks"] and not s["consultant_runs"]:
-        return "# devcrew stats\n\nNo runs logged yet. Stats appear after the first task.\n"
+        return "# safecracker stats\n\nNo runs logged yet. Stats appear after the first task.\n"
     not_recorded = s.get("reviews_not_recorded", 0)
     lines = [
-        "# devcrew stats",
+        "# safecracker stats",
         "",
         f"- **Tasks:** {s['tasks']} ({s['reviewed']} reviewed, {s['approved']} approved)",
     ]
     if not_recorded:
         had = "task had" if not_recorded == 1 else "tasks had"
-        lines.append(f"- **Reviews not recorded:** {not_recorded} {had} a review whose verdict devcrew "
+        lines.append(f"- **Reviews not recorded:** {not_recorded} {had} a review whose verdict safecracker "
                      "couldn't read, so they're left out of the approval and review-round figures")
     lines += [
         f"- **Approved on the first review:** {s['first_pass_approved']} of {s['reviewed']} "
@@ -208,7 +208,7 @@ def main(argv=None):
     parser.add_argument("--out")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
-    summary = summarize(load_runs(Path(args.project) / DEVCREW_DIR / RUNS_FILE))
+    summary = summarize(load_runs(Path(args.project) / SAFECRACKER_DIR / RUNS_FILE))
     text = json.dumps(summary, indent=2) if args.json else render(summary)
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)

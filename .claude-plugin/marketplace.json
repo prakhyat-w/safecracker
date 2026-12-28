@@ -1,12 +1,12 @@
 {
-  "name": "devcrew",
-  "description": "devcrew: a coordinator, code writer, strict code reviewer and consultant for Claude Code.",
+  "name": "safecracker",
+  "description": "SafeCracker: a coordinator, code writer, strict code reviewer and consultant for Claude Code.",
   "owner": {
     "name": "Prakhyat Wadhwa"
   },
   "plugins": [
     {
-      "name": "devcrew",
+      "name": "safecracker",
       "source": "./"
     }
   ]

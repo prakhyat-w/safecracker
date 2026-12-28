@@ -1,8 +1,8 @@
 """PreToolUse hook: block actions that only the human should take.
 
-In projects that have a .devcrew/ directory, it blocks:
+In projects that have a .safecracker/ directory, it blocks:
 - force pushes: --force, -f, a +refspec, and --force-with-lease unless
-  .devcrew/config.json sets "allow_force_with_lease": true (feature branches only)
+  .safecracker/config.json sets "allow_force_with_lease": true (feature branches only)
 - pushes to a protected branch (main, master, the repo's default branch and any in
   "protected_branches"), including `git push` or `git push origin HEAD` while on one,
   `git push --all` / `--mirror`, and pushes whose arguments come from a variable
@@ -10,12 +10,14 @@ In projects that have a .devcrew/ directory, it blocks:
   merge a PR, move a branch ref or change branch protection)
 - reading .env files (.env.example and similar templates are allowed), overwriting an
   existing one, staging one for a commit, and a recursive grep that would print one
-- changing .devcrew/config.json or deleting .devcrew/, which only the owner does
+- changing .safecracker/config.json or deleting .safecracker/, which only the owner does
+- writing to .safecracker/consultant/ (the consultant's memory and archive), which only the hooks do
+- web search and fetch for every safecracker agent but the consultant
 - for the consultant: writing any file except BRIEF.md, any shell command outside a
   read-only list, reading outside the project, and web fetches that could carry data
 - for the reviewer: commands that change the branch or files in the project
-- starting devcrew's writer or reviewer on a model other than the one "models" sets
-  in .devcrew/config.json, or on any model of the agent's choosing when it sets none
+- starting safecracker's writer or reviewer on a model other than the one "models" sets
+  in .safecracker/config.json, or on any model of the agent's choosing when it sets none
 
 Commands are checked inside `bash -c`, `eval`, `$(...)`, backticks, `find -exec`,
 wrappers such as `sudo`, `env` and `xargs`, and heredocs fed to an interpreter, with git
@@ -35,14 +37,15 @@ import sys
 from pathlib import Path, PurePath
 from urllib.parse import urlsplit
 
-from devcrew_common import (
+from consult_memory import CONSULTANT_DIR
+from safecracker_common import (
     CONFIG_FILE,
-    DEVCREW_DIR,
+    SAFECRACKER_DIR,
     MODEL_ROLES,
     config_file_error,
     current_branch,
     default_branch,
-    devcrew_dir,
+    safecracker_dir,
     load_config,
     project_dir,
     read_hook_input,
@@ -86,8 +89,8 @@ INERT = {"echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "ack", "cat", "
 # Heredoc bodies are text handed to a command (often a PR body), unless the command runs them.
 HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1([^\n]*)\n.*?\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
 URL = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>]*")
-SUBST = "__devcrew_subst__"  # stands in for a $(...) or `...` whose output can't be known
-CURRENT_BRANCH = "__devcrew_current_branch__"
+SUBST = "__safecracker_subst__"  # stands in for a $(...) or `...` whose output can't be known
+CURRENT_BRANCH = "__safecracker_current_branch__"
 CURRENT_BRANCH_COMMANDS = {
     ("git", "branch", "--show-current"),
     ("git", "rev-parse", "--abbrev-ref", "HEAD"),
@@ -129,7 +132,7 @@ ENV_NAME_ONLY = {"ls", "stat", "test", "[", "touch", "chmod", "realpath", "basen
 ENV_FILE_FLAGS = ("--env-file", "--dotenv", "--exclude", "--exclude-dir", "--glob", "--iglob")
 ENV_GIT_NAME_ONLY = {"check-ignore", "rm", "status", "ls-files"}
 GREPS = {"grep", "egrep", "fgrep"}
-CONFIG_PATH = f"{DEVCREW_DIR}/{CONFIG_FILE}"
+CONFIG_PATH = f"{SAFECRACKER_DIR}/{CONFIG_FILE}"
 CONFIG_READERS = {"cat", "head", "tail", "less", "more", "grep", "jq", "wc", "ls", "stat",
                   "file", "test", "[", "diff"}
 CONFIG_GIT_READS = {"diff", "log", "show", "status", "add", "blame", "ls-files"}
@@ -151,6 +154,13 @@ FIND_ACTIONS = {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fp
 BRANCH_LIST_FLAGS = {"-a", "--all", "-r", "--remotes", "-v", "-vv", "--show-current"}
 BRANCH_FILTER_FLAGS = {"--list", "--merged", "--no-merged", "--contains"}  # these take names
 MAX_FETCH_PATH = 120  # a long URL path could carry the project's contents out
+MAX_SEARCH_QUERY = 200  # a long search query could too
+# A run of 24+ key-like characters with a digit in it: a token, a key or encoded data.
+KEY_LIKE = re.compile(r"(?=[A-Za-z0-9_+/=-]*[0-9])(?=[A-Za-z0-9_+/=-]*[A-Za-z])[A-Za-z0-9_+/=-]{24,}")
+WEB_TOOLS = {"WebSearch", "WebFetch"}
+# The coordinator has the web tools only so that the consultant, which runs as a fork of the
+# coordinator's conversation, inherits them. Only the consultant may use them.
+NO_WEB_AGENTS = {"coordinator", "code-writer", "code-reviewer"}
 
 # The reviewer runs the project's checks, so it keeps a shell, minus these.
 REVIEWER_GIT_WRITES = {"checkout", "switch", "reset", "restore", "commit", "clean", "rm", "mv",
@@ -638,21 +648,38 @@ def overwrite_env_reason(targets, project):
     return None
 
 
-def is_devcrew_dir(tok):
-    return tok.replace("\\", "/").rstrip("/").split("/")[-1] == DEVCREW_DIR
+def is_safecracker_dir(tok):
+    return tok.replace("\\", "/").rstrip("/").split("/")[-1] == SAFECRACKER_DIR
 
 
 def names_config(tok, command):
     tok = tok.replace("\\", "/")
-    return tok.endswith(CONFIG_PATH) or (tok == CONFIG_FILE and DEVCREW_DIR in command)
+    return tok.endswith(CONFIG_PATH) or (tok == CONFIG_FILE and SAFECRACKER_DIR in command)
+
+
+def names_memory(tok):
+    return f"{SAFECRACKER_DIR}/{CONSULTANT_DIR}" in tok.replace("\\", "/")
+
+
+MEMORY_REASON = (f"only safecracker's hooks write {SAFECRACKER_DIR}/{CONSULTANT_DIR}/, so the consultant's memory "
+                 "can't be given decisions the owner never made; the owner can edit it themselves.")
 
 
 def config_reason(prog, words, writes, command):
     reason = f"only the owner edits {CONFIG_PATH}; ask them to change it."
-    if any(names_config(w, command) or is_devcrew_dir(w) for w in writes):
+    if any(names_memory(w) for w in writes):
+        return MEMORY_REASON
+    if any(names_memory(w) for w in words[1:]):
+        if prog == "git":
+            sub, _, _ = git_subcommand(words[1:])
+            if sub not in CONFIG_GIT_READS:
+                return MEMORY_REASON
+        elif prog not in CONFIG_READERS:
+            return MEMORY_REASON
+    if any(names_config(w, command) or is_safecracker_dir(w) for w in writes):
         return reason
-    if (prog in DELETERS or prog == "mv") and any(is_devcrew_dir(w) for w in words[1:]):
-        return f"deleting or moving {DEVCREW_DIR}/ turns off devcrew's guardrails; only the owner does that."
+    if (prog in DELETERS or prog == "mv") and any(is_safecracker_dir(w) for w in words[1:]):
+        return f"deleting or moving {SAFECRACKER_DIR}/ turns off safecracker's guardrails; only the owner does that."
     if not any(names_config(w, command) for w in words[1:]):
         return None
     if prog == "git":
@@ -796,6 +823,25 @@ def consultant_fetch_reason(url):
     return None
 
 
+def consultant_search_reason(query):
+    query = query or ""
+    if len(query) > MAX_SEARCH_QUERY or KEY_LIKE.search(query):
+        return ("the consultant's search queries can't be long or hold anything shaped like a key, "
+                "token or encoded data, which could carry the project's contents out.")
+    return None
+
+
+def web_reason(tool, tool_input, agent, consultant):
+    if agent.rsplit(":", 1)[-1] in NO_WEB_AGENTS and agent.startswith("safecracker:"):
+        return ("only safecracker's consultant uses the web; the coordinator, writer and reviewer don't. "
+                "If something needs checking online, tell the owner, who can ask /safecracker:consult.")
+    if not consultant:
+        return None
+    if tool == "WebFetch":
+        return consultant_fetch_reason(tool_input.get("url"))
+    return consultant_search_reason(tool_input.get("query"))
+
+
 def reviewer_reason(command, project, depth=0):
     if depth > MAX_DEPTH:
         return TOO_DEEP
@@ -870,8 +916,10 @@ def same_path(a, b):
 def file_tool_reason(tool_input, project, consultant):
     path = resolve(project, tool_input.get("file_path") or tool_input.get("notebook_path") or "")
     root = Path(os.path.normpath(project))
-    if same_path(path, root / DEVCREW_DIR / CONFIG_FILE):
+    if same_path(path, root / SAFECRACKER_DIR / CONFIG_FILE):
         return f"only the owner edits {CONFIG_PATH}; ask them to change it."
+    if inside(root / SAFECRACKER_DIR / CONSULTANT_DIR, str(path)):
+        return MEMORY_REASON
     if overwrite_env_reason([str(path)], project):
         return "changing an existing .env file is blocked."
     if consultant and not any(same_path(path, p) for p in (root / "BRIEF.md", root / "docs" / "BRIEF.md")):
@@ -897,22 +945,22 @@ def agent_reason(tool_input, config):
     """The writer and reviewer run on the model the owner set in config.json, or on their own default."""
     started = tool_input.get("subagent_type") or ""
     for role, name in MODEL_ROLES.items():
-        if started != f"devcrew:{name}":
+        if started != f"safecracker:{name}":
             continue
         wanted, got = config["models"].get(role), tool_input.get("model")
         if wanted and got != wanted:
-            return (f'the owner set models.{role} to "{wanted}" in .devcrew/config.json: '
-                    f'start devcrew:{name} with model "{wanted}"')
+            return (f'the owner set models.{role} to "{wanted}" in .safecracker/config.json: '
+                    f'start safecracker:{name} with model "{wanted}"')
         if not wanted and got:
-            return (f"only the owner picks the {role}'s model: start devcrew:{name} without a model, "
-                    f"or ask the owner to set models.{role} in .devcrew/config.json")
+            return (f"only the owner picks the {role}'s model: start safecracker:{name} without a model, "
+                    f"or ask the owner to set models.{role} in .safecracker/config.json")
     return None
 
 
 def main():
     data = read_hook_input()
     project = project_dir(data)
-    dc_dir = devcrew_dir(project)
+    dc_dir = safecracker_dir(project)
     if dc_dir is None:
         return 0
     config, _ = load_config(dc_dir)
@@ -935,10 +983,10 @@ def main():
         reason = file_tool_reason(tool_input, project, consultant)
     elif tool in AGENT_TOOLS:
         reason = agent_reason(tool_input, config)
-    elif tool == "WebFetch" and consultant:
-        reason = consultant_fetch_reason(tool_input.get("url"))
+    elif tool in WEB_TOOLS:
+        reason = web_reason(tool, tool_input, agent, consultant)
     if reason:
-        print(f"devcrew guard: {reason}", file=sys.stderr)
+        print(f"safecracker guard: {reason}", file=sys.stderr)
         return 2
     return 0
 

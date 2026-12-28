@@ -54,10 +54,10 @@ def test_init_is_idempotent_and_keeps_existing_settings(tmp_path):
     for _ in range(2):
         init_project.main([str(tmp_path)])
     saved = json.loads(settings.read_text())
-    assert saved == {"permissions": {"deny": ["Bash(rm *)"]}, "agent": "devcrew:coordinator"}
+    assert saved == {"permissions": {"deny": ["Bash(rm *)"]}, "agent": "safecracker:coordinator"}
     ignore = (tmp_path / ".gitignore").read_text()
-    assert ignore.count(".devcrew/runs.jsonl") == 1 and ignore.startswith("node_modules/\n")
-    assert (tmp_path / ".devcrew" / "check.sh").stat().st_mode & 0o111
+    assert ignore.count(".safecracker/runs.jsonl") == 1 and ignore.startswith("node_modules/\n")
+    assert (tmp_path / ".safecracker" / "check.sh").stat().st_mode & 0o111
     assert (tmp_path / "CLAUDE.md").is_file()
 
 
@@ -78,8 +78,8 @@ def test_init_leaves_non_object_settings_alone(tmp_path, capsys):
 
 
 def test_stats_reports_consultant_only_runs(tmp_path, capsys):
-    (tmp_path / ".devcrew").mkdir()
-    (tmp_path / ".devcrew" / "runs.jsonl").write_text(
+    (tmp_path / ".safecracker").mkdir()
+    (tmp_path / ".safecracker" / "runs.jsonl").write_text(
         json.dumps({"role": "consultant", "agent_id": "c1", "verdict": "AGREE", "tokens": {}}) + "\n")
     stats.main(["--project", str(tmp_path)])
     assert "Consultant runs:** 1 (agree: 1)" in capsys.readouterr().out
@@ -87,7 +87,7 @@ def test_stats_reports_consultant_only_runs(tmp_path, capsys):
 
 def test_unread_reviews_are_reported_apart_not_as_rejections():
     runs = [
-        # An old task whose reviews devcrew couldn't read.
+        # An old task whose reviews safecracker couldn't read.
         {"ts": "1", "role": "writer", "agent_id": "w1", "branch": "feat/1-old", "sent_back": False, "tokens": tok(1, 1)},
         {"ts": "2", "role": "reviewer", "agent_id": "r1", "branch": "feat/1-old", "verdict": "UNKNOWN", "findings": []},
         {"ts": "3", "role": "reviewer", "agent_id": "r2", "branch": "feat/1-old", "verdict": "UNKNOWN", "findings": []},

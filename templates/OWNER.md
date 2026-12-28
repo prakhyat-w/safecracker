@@ -1,6 +1,6 @@
 # Owner
 
-devcrew's consultant reads this before every review. It starts each time with no memory, so this file is how it knows what you're trying to do. Replace each placeholder in angle brackets. Short answers are fine.
+SafeCracker's consultant reads this before every review. It starts each time with no memory, so this file is how it knows what you're trying to do. Replace each placeholder in angle brackets. Short answers are fine.
 
 ## Goals
 - What this project is for: <a portfolio piece, a product you'll sell, an internal tool, ...>

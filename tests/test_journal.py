@@ -12,23 +12,23 @@ REVIEW = (
 
 
 def journal(project):
-    path = project / ".devcrew" / "journal.md"
+    path = project / ".safecracker" / "journal.md"
     return path.read_text() if path.exists() else ""
 
 
 def reviewer(message):
-    return {"agent_id": "r1", "agent_type": "devcrew:code-reviewer", "last_assistant_message": message}
+    return {"agent_id": "r1", "agent_type": "safecracker:code-reviewer", "last_assistant_message": message}
 
 
 def writer():
-    return {"agent_id": "w1", "agent_type": "devcrew:code-writer"}
+    return {"agent_id": "w1", "agent_type": "safecracker:code-writer"}
 
 
 def test_review_findings_are_written_in_full(repo):
     git(repo, "checkout", "-q", "-b", "feat/2-login")
     run_hook("subagent_stop.py", reviewer(REVIEW), repo)
     text = journal(repo)
-    assert text.startswith("# devcrew journal")
+    assert text.startswith("# safecracker journal")
     assert "`feat/2-login` · Review: CHANGES REQUIRED" in text
     assert "1. [bug] app.py:3 — off by one — use <=" in text
     assert "2. [slop] app.py:9" in text
@@ -42,7 +42,7 @@ def test_approved_review_has_no_items(repo):
 
 
 def test_gate_send_back_and_pass_are_journaled(repo):
-    check = repo / ".devcrew" / "check.sh"
+    check = repo / ".safecracker" / "check.sh"
     check.write_text("echo 'FAILED test_login'; exit 1\n")
     run_hook("subagent_stop.py", writer(), repo)
     check.write_text("echo ok\n")
@@ -56,7 +56,7 @@ def test_gate_send_back_and_pass_are_journaled(repo):
 def test_header_written_once(repo):
     for _ in range(3):
         run_hook("subagent_stop.py", reviewer("VERDICT: APPROVED"), repo)
-    assert journal(repo).count("# devcrew journal") == 1
+    assert journal(repo).count("# safecracker journal") == 1
 
 
 def pr_payload(command, response):
@@ -89,17 +89,17 @@ def test_note_is_appended_verbatim(repo):
     assert "Your note" in text and "$HOME `stays` as typed" in text
 
 
-def test_empty_note_and_missing_devcrew_fail(repo, tmp_path_factory):
+def test_empty_note_and_missing_safecracker_fail(repo, tmp_path_factory):
     assert run_note(repo, "  \n").returncode == 1
     elsewhere = tmp_path_factory.mktemp("plain")
     assert run_note(elsewhere, "hi").returncode == 1
 
 
-def test_journal_inactive_without_devcrew_dir(repo):
-    (repo / ".devcrew").rmdir()
+def test_journal_inactive_without_safecracker_dir(repo):
+    (repo / ".safecracker").rmdir()
     run_hook("pr_log.py", pr_payload("gh pr create --fill", {"stdout": "https://github.com/a/b/pull/1"}), repo)
     run_hook("subagent_stop.py", reviewer(REVIEW), repo)
-    assert not (repo / ".devcrew").exists()
+    assert not (repo / ".safecracker").exists()
 
 
 TYPED_REVIEW = """VERDICT: CHANGES REQUIRED
@@ -114,10 +114,10 @@ Must fix:
 
 def test_optional_in_a_finding_doesnt_cut_the_must_fix_list(repo):
     payload = {"hook_event_name": "SubagentStop", "agent_id": "r1",
-               "agent_type": "devcrew:code-reviewer", "last_assistant_message": TYPED_REVIEW}
+               "agent_type": "safecracker:code-reviewer", "last_assistant_message": TYPED_REVIEW}
     run_hook("subagent_stop.py", payload, repo)
     assert runs(repo)[-1]["findings"] == ["bug", "tests"]
-    journal = (repo / ".devcrew" / "journal.md").read_text()
+    journal = (repo / ".safecracker" / "journal.md").read_text()
     assert "handle None" in journal and "add one" in journal
     assert "rename tmp" not in journal
 
@@ -126,12 +126,12 @@ def test_existing_pr_url_on_stderr_isnt_logged_as_new(repo):
     response = {"stdout": "", "stderr": "a pull request for branch \"feat/1-x\" already exists:\n"
                                        "https://github.com/me/app/pull/7\n"}
     run_hook("pr_log.py", pr_payload("gh pr create --fill; echo done", response), repo)
-    assert not (repo / ".devcrew" / "journal.md").exists()
+    assert not (repo / ".safecracker" / "journal.md").exists()
 
 
 def log_runs(repo, *entries):
     import json
-    with (repo / ".devcrew" / "runs.jsonl").open("a") as f:
+    with (repo / ".safecracker" / "runs.jsonl").open("a") as f:
         for entry in entries:
             f.write(json.dumps(entry) + "\n")
 

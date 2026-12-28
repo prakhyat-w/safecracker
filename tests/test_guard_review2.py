@@ -3,7 +3,7 @@
 import pytest
 from conftest import git, run_hook
 
-REVIEWER, CONSULTANT = "devcrew:code-reviewer", "devcrew:consultant"
+REVIEWER, CONSULTANT = "safecracker:code-reviewer", "safecracker:consultant"
 PR_BODY = "gh pr create --title Env --body \"$(cat <<'EOF'\n{body}\nEOF\n)\""
 
 
@@ -64,7 +64,7 @@ def test_stray_fd_digit_isnt_read_as_a_file(feature):
     'git merge --no-ff -m "merge .env loader" feat/2-y',
     'git stash push -m "wip on .env loader"',
     "gh api repos/me/app/issues/3/comments -f body='Never commit .env'",
-    'git commit -am "Document .devcrew/config.json"',
+    'git commit -am "Document .safecracker/config.json"',
     "echo Next: git push -f",
     "printf 'gh pr merge 3\\n'",
 ])
@@ -107,11 +107,11 @@ def test_recursive_grep_that_would_print_env_is_blocked(feature):
 
 
 @pytest.mark.parametrize("command", [
-    "cp templates/config.json .devcrew/",
-    "rm -rf .devcrew",
-    "mv .devcrew /tmp/off",
+    "cp templates/config.json .safecracker/",
+    "rm -rf .safecracker",
+    "mv .safecracker /tmp/off",
 ])
-def test_devcrew_folder_cant_be_replaced_or_removed(feature, command):
+def test_safecracker_folder_cant_be_replaced_or_removed(feature, command):
     assert code(command, feature) == 2, command
 
 

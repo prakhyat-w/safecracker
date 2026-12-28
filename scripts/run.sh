@@ -1,6 +1,6 @@
 #!/bin/sh
-# Runs one of devcrew's Python scripts with the first Python 3.10+ it finds:
-# $DEVCREW_PYTHON, then python3, python, and the Windows launcher `py -3`.
+# Runs one of safecracker's Python scripts with the first Python 3.10+ it finds:
+# $SAFECRACKER_PYTHON, then python3, python, and the Windows launcher `py -3`.
 # Each candidate is actually run, so the Microsoft Store's python3 stub doesn't count.
 #
 # Usage: sh run.sh [--fail-closed] SCRIPT.py [ARGS...]
@@ -25,7 +25,10 @@ ok() {
   "$@" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1
 }
 
-if [ -n "${DEVCREW_PYTHON:-}" ] && ok "$DEVCREW_PYTHON"; then
+if [ -n "${SAFECRACKER_PYTHON:-}" ] && ok "$SAFECRACKER_PYTHON"; then
+  exec "$SAFECRACKER_PYTHON" "$script" "$@"
+fi
+if [ -n "${DEVCREW_PYTHON:-}" ] && ok "$DEVCREW_PYTHON"; then  # the name before the rename
   exec "$DEVCREW_PYTHON" "$script" "$@"
 fi
 for py in python3 python; do
@@ -37,5 +40,5 @@ if command -v py >/dev/null 2>&1 && ok py -3; then
   exec py -3 "$script" "$@"
 fi
 
-echo "devcrew: needs Python 3.10 or newer and couldn't find it (tried \$DEVCREW_PYTHON, python3, python, py -3). Install Python, or set DEVCREW_PYTHON to its full path." >&2
+echo "safecracker: needs Python 3.10 or newer and couldn't find it (tried \$SAFECRACKER_PYTHON, python3, python, py -3). Install Python, or set SAFECRACKER_PYTHON to its full path." >&2
 exit "$missing"
