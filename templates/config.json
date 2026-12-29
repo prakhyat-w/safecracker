@@ -4,5 +4,5 @@
   "gate_timeout_seconds": 540,
   "protected_branches": [],
   "allow_force_with_lease": false,
-  "models": {}
+  "models": { "writer": ["sonnet", "opus"] }
 }

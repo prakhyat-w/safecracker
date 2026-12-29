@@ -32,7 +32,8 @@ The Inspector is the one that matters. It runs on Opus at high effort by default
 ![You write the brief, the Planner plans the task, the Hands write the change, the test gate must pass, the Inspector reviews, and a pull request goes to you to merge. Failing tests and CHANGES REQUIRED both send the work back to the Hands.](assets/job.png)
 
 - **The tests are enforced, not requested.** When the Hands finish, a hook runs your checks. If they fail, the work goes straight back with the failing output, up to 3 times. An instruction can't skip it.
-- **The Inspector sends back what tests miss.** Its must-fix list goes to the Hands, for up to 4 fix rounds before you're asked to decide.
+- **The Inspector sends back what tests miss.** Its must-fix list goes to the Hands, for up to 4 fix rounds before you're asked to decide. The same Hands fix it, so they keep what they learned; the Inspector starts fresh every round.
+- **Each task gets the model it needs.** The plan names a writer model for every task: Sonnet for simple, mechanical changes, Opus for the rest. A task that keeps failing moves up to Opus.
 - **Every pull request ends with you.** The crew opens it. Only you merge it.
 
 ## Caught in the wild
@@ -190,17 +191,26 @@ The 19 unrecorded tasks come from an earlier version that couldn't always read t
 | `gate_timeout_seconds` | `540` | How long `.safecracker/check.sh` may run (30 to 570). |
 | `protected_branches` | `[]` | Branches the crew can't push to, besides `main`, `master` and the default branch. |
 | `allow_force_with_lease` | `false` | Lets the crew run `git push --force-with-lease` on feature branches, for example after a rebase. `--force` stays blocked. |
-| `models` | `{}` | The model for the Hands and the Inspector, for example `{"writer": "opus"}`. Each of `writer` and `reviewer` takes `sonnet`, `opus`, `haiku` or `fable`. Without it, the Hands run on Sonnet and the Inspector on Opus. |
+| `models` | `{"writer": ["sonnet", "opus"]}` | The models the Hands may run on, and the Inspector's model. `writer` takes one model or a list; `reviewer` takes one. The choices are `sonnet`, `opus`, `haiku` and `fable`. Without a `reviewer`, the Inspector runs on Opus. |
 
 ### Picking the models
 
-To have Opus write as well as review:
+By default the Planner picks the writer's model per task, from Sonnet and Opus. Each task in `docs/PLAN.md` gets a line such as `Writer: sonnet (one file, the test is given)`:
+
+- **Sonnet** only for simple, mechanical changes: docs, config, a rename, a version bump, a small change that copies an existing pattern, or tests that follow existing ones.
+- **Opus** for everything else: new logic, more than a couple of files, and anything touching security, auth, secrets, parsing untrusted input, concurrency or data migrations. Another review round costs more than the stronger model, so when in doubt, it's Opus.
+
+A task moves up a model, with new Hands, when the test gate sends it back twice or the Inspector finds a `bug` or `security` problem. It never moves down. Between those, the same Hands fix each round, continued with their context. The Inspector and the Fixer always start fresh: the guard blocks continuing them.
+
+To change the choices, list the ones you allow, weakest first or not:
 
 ```json
-{ "models": { "writer": "opus" } }
+{ "models": { "writer": ["haiku", "sonnet", "opus"] } }
 ```
 
-The Planner passes the model each time it starts the Hands or the Inspector, and the guard blocks a start on any other model, so the setting holds and updates don't touch it. `/safecracker:stats` lists the models each agent ran on, so you can compare. Effort stays as each agent's file sets it, and the Fixer keeps its own model, because you start it with `/safecracker:consult`, not the Planner.
+One model, such as `{"writer": "opus"}`, turns the choice off. Haiku isn't in the default list because a send-back costs more than it saves, but it can take docs and one-line fixes if you add it. The rules don't adapt on their own: `/safecracker:stats` shows how each model's tasks did, first-review approvals, rounds and escalations, so you can tune the list.
+
+The Planner passes the model each time it starts the Hands or the Inspector, and the guard blocks a start on a model you didn't allow, so the setting holds and updates don't touch it. Effort stays as each agent's file sets it, and the Fixer keeps its own model, because you start it with `/safecracker:consult`, not the Planner.
 
 A stronger writer doesn't make the Inspector less useful. The review catches what the writer was sure about because it starts from fresh context and can't edit anything, not because it runs on a bigger model.
 

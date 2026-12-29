@@ -33,8 +33,34 @@ MODEL_ALIASES = ("sonnet", "opus", "haiku", "fable")
 MODEL_ROLES = {"writer": "code-writer", "reviewer": "code-reviewer"}
 
 
+MODEL_STRENGTH = ("haiku", "sonnet", "opus", "fable")  # weakest first, for escalation
+DEFAULT_WRITER_MODELS = ["sonnet", "opus"]
+
+
+def _writer_ok(value):
+    if isinstance(value, str):
+        return value in MODEL_ALIASES
+    return (isinstance(value, list) and bool(value) and len(set(value)) == len(value)
+            and all(isinstance(m, str) and m in MODEL_ALIASES for m in value))
+
+
 def _models_ok(value):
-    return isinstance(value, dict) and all(k in MODEL_ROLES and v in MODEL_ALIASES for k, v in value.items())
+    if not isinstance(value, dict):
+        return False
+    for key, model in value.items():
+        if key == "writer":
+            if not _writer_ok(model):
+                return False
+        elif key != "reviewer" or not isinstance(model, str) or model not in MODEL_ALIASES:
+            return False
+    return True
+
+
+def writer_models(config):
+    """The models the coordinator may start the writer on, weakest first."""
+    chosen = config["models"].get("writer", DEFAULT_WRITER_MODELS)
+    chosen = [chosen] if isinstance(chosen, str) else list(chosen)
+    return sorted(chosen, key=MODEL_STRENGTH.index)
 
 
 CONFIG_SPEC = {
@@ -44,8 +70,9 @@ CONFIG_SPEC = {
     "protected_branches": ([], lambda v: isinstance(v, list) and all(isinstance(b, str) and b for b in v),
                            "a list of branch names"),
     "allow_force_with_lease": (False, lambda v: isinstance(v, bool), "true or false"),
-    "models": ({}, _models_ok, 'an object with "writer" and/or "reviewer" set to '
-               + ", ".join(MODEL_ALIASES[:-1]) + " or " + MODEL_ALIASES[-1]),
+    "models": ({}, _models_ok, 'an object with "writer" set to a model or a list of models, and/or '
+               '"reviewer" set to a model; the models are ' + ", ".join(MODEL_ALIASES[:-1]) + " and "
+               + MODEL_ALIASES[-1]),
 }
 
 

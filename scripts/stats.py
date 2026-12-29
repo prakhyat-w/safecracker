@@ -9,7 +9,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from safecracker_common import SAFECRACKER_DIR, RUNS_FILE
+from safecracker_common import MODEL_STRENGTH, SAFECRACKER_DIR, RUNS_FILE
 
 TOKEN_KEYS = ("input", "cache_write", "cache_read", "output")
 
@@ -33,8 +33,7 @@ def add_tokens(a, b):
 def summarize(runs):
     tasks = defaultdict(lambda: {
         "reviews": {}, "gate_blocks": 0, "diff": None,
-        "agents": {}, "first_ts": None, "last_ts": None,
-    })
+        "agents": {}, "first_ts": None, "last_ts": None, "writer_ids": [], "writer_models": []})
     coordinator, consultant, prs = {}, {}, {}
     models = {"writer": {}, "reviewer": {}}
     for r in runs:
@@ -57,6 +56,9 @@ def summarize(runs):
         t["agents"][r.get("agent_id")] = (role, r.get("tokens") or {})
         if r.get("model"):
             models[role][r.get("agent_id")] = r["model"]
+            if role == "writer" and r.get("agent_id") not in t["writer_ids"]:
+                t["writer_ids"].append(r.get("agent_id"))
+                t["writer_models"].append(family(r["model"]))
         if role == "writer":
             t["gate_blocks"] += 1 if r.get("sent_back") else 0
             t["diff"] = r.get("diff") or t["diff"]
@@ -96,11 +98,25 @@ def summarize(runs):
             "deletions": diff.get("deletions", 0),
             "tokens": task_tokens,
             "first_ts": t["first_ts"],
+            # The model the task's writer started on, and whether it was moved up a model later.
+            "writer_model": t["writer_models"][0] if t["writer_models"] else None,
+            "escalated": len(set(t["writer_models"])) > 1,
         })
     rows.sort(key=lambda row: row["first_ts"] or "")
 
     reviewed = [r for r in rows if r["recorded"]]
     approved = [r for r in reviewed if r["final_verdict"] == "APPROVED"]
+    by_writer = {}
+    for r in reviewed:
+        if not r["writer_model"]:
+            continue
+        b = by_writer.setdefault(r["writer_model"], {"tasks": 0, "first_pass": 0, "rounds": 0, "escalated": 0,
+                                                     "tokens": 0})
+        b["tasks"] += 1
+        b["first_pass"] += r["first_verdict"] == "APPROVED"
+        b["rounds"] += r["rounds"]
+        b["escalated"] += r["escalated"]
+        b["tokens"] += total_input(r["tokens"]) + r["tokens"].get("output", 0)
     return {
         "tasks": len(rows),
         "reviewed": len(reviewed),
@@ -117,6 +133,8 @@ def summarize(runs):
         "tokens_by_role": tokens_by_role,
         # How many runs of each agent used each model, so a change of model shows up.
         "models_by_role": {role: dict(Counter(m.values()).most_common()) for role, m in models.items() if m},
+        "by_writer_model": by_writer,
+        "coordinator_sessions": len(coordinator),
         "consultant_runs": dict(consult_verdicts.most_common()),
         "prs_logged": len(prs),
         "prs_without_approved_review": [
@@ -125,6 +143,11 @@ def summarize(runs):
         ],
         "rows": rows,
     }
+
+
+def family(model):
+    """claude-opus-5-5 -> opus, so a task can be grouped by the kind of model that wrote it."""
+    return next((a for a in MODEL_STRENGTH if a in (model or "")), model)
 
 
 def fmt_tokens(n):
@@ -189,12 +212,29 @@ def render(s):
     for role, tok in s["tokens_by_role"].items():
         lines.append(f"| {role} | {fmt_tokens(total_input(tok))} | "
                      f"{fmt_tokens(tok.get('cache_read', 0))} | {fmt_tokens(tok.get('output', 0))} |")
+    coordinator = s["tokens_by_role"].get("coordinator") or {}
+    if coordinator and s["tasks"]:
+        lines += ["", f"The coordinator used {fmt_tokens(total_input(coordinator) // s['tasks'])} input tokens per task "
+                  f"across {s.get('coordinator_sessions', 0)} session(s), most of it re-reading the session's own "
+                  "history. A new session every task or two keeps that down."]
+    by_writer = s.get("by_writer_model") or {}
+    if by_writer:
+        lines += ["", "## By writer model", "",
+                  "Reviewed tasks, by the model the writer started on. Escalated means it moved up a model.", "",
+                  "| Writer | Tasks | Approved on the first review | Review rounds per task | Escalated | "
+                  "Tokens per task |", "|---|---:|---:|---:|---:|---:|"]
+        for model in sorted(by_writer, key=lambda m: MODEL_STRENGTH.index(m) if m in MODEL_STRENGTH else 99):
+            b = by_writer[model]
+            lines.append(f"| {model} | {b['tasks']} | {b['first_pass']} ({pct(b['first_pass'], b['tasks'])}) | "
+                         f"{b['rounds'] / b['tasks']:.1f} | {b['escalated']} | {fmt_tokens(b['tokens'] // b['tasks'])} |")
     lines += ["", "## Tasks", "",
-              "| Branch | Review rounds | First review | Final | Findings | Gate send-backs | Lines | Tokens (in / out) |",
-              "|---|---:|---|---|---:|---:|---|---|"]
+              "| Branch | Writer | Review rounds | First review | Final | Findings | Gate send-backs | Lines | "
+              "Tokens (in / out) |",
+              "|---|---|---:|---|---|---:|---:|---|---|"]
     for r in s["rows"]:
+        writer = (r.get("writer_model") or "-") + (" ↑" if r.get("escalated") else "")
         lines.append(
-            f"| `{r['branch']}` | {r['rounds']} | {r['first_verdict'] or '-'} | "
+            f"| `{r['branch']}` | {writer} | {r['rounds']} | {r['first_verdict'] or '-'} | "
             f"{r['final_verdict'] or '-'} | {r['findings']} | {r['gate_blocks']} | "
             f"+{r['insertions']} / -{r['deletions']} | "
             f"{fmt_tokens(total_input(r['tokens']))} / {fmt_tokens(r['tokens'].get('output', 0))} |"
