@@ -16,6 +16,7 @@ In projects that have a .safecracker/ directory, it blocks:
 - for the consultant: writing any file except BRIEF.md, any shell command outside a
   read-only list, reading outside the project, and web fetches that could carry data
 - for the reviewer: commands that change the branch or files in the project
+- continuing (SendMessage) a reviewer or consultant, which always start fresh
 - starting safecracker's writer or reviewer on a model other than the one "models" sets
   in .safecracker/config.json, or on any model of the agent's choosing when it sets none
 
@@ -30,6 +31,7 @@ script to get around it can. Exit code 2 blocks the tool call and tells Claude w
 """
 
 import fnmatch
+import json
 import os
 import re
 import shlex
@@ -40,15 +42,17 @@ from urllib.parse import urlsplit
 from consult_memory import CONSULTANT_DIR
 from safecracker_common import (
     CONFIG_FILE,
-    SAFECRACKER_DIR,
     MODEL_ROLES,
+    RUNS_FILE,
+    SAFECRACKER_DIR,
     config_file_error,
     current_branch,
     default_branch,
-    safecracker_dir,
     load_config,
     project_dir,
     read_hook_input,
+    safecracker_dir,
+    writer_models,
 )
 
 ALWAYS_PROTECTED = {"main", "master"}
@@ -942,10 +946,19 @@ def search_tool_reason(tool, tool_input, project, consultant):
 
 
 def agent_reason(tool_input, config):
-    """The writer and reviewer run on the model the owner set in config.json, or on their own default."""
+    """The writer runs on a model from models.writer; the reviewer on models.reviewer or its default."""
     started = tool_input.get("subagent_type") or ""
+    if started == "safecracker:code-writer":
+        allowed, got = writer_models(config), tool_input.get("model")
+        if got not in allowed:
+            listed = " or ".join(f'"{m}"' for m in allowed)
+            said = f'"{got}" isn\'t' if got else "no model is"
+            return (f"{said} one the owner allows for the writer: start safecracker:code-writer with model "
+                    f"{listed} (models.writer in .safecracker/config.json), as the task's Writer line in "
+                    "docs/PLAN.md says")
+        return None
     for role, name in MODEL_ROLES.items():
-        if started != f"safecracker:{name}":
+        if role == "writer" or started != f"safecracker:{name}":
             continue
         wanted, got = config["models"].get(role), tool_input.get("model")
         if wanted and got != wanted:
@@ -954,6 +967,38 @@ def agent_reason(tool_input, config):
         if not wanted and got:
             return (f"only the owner picks the {role}'s model: start safecracker:{name} without a model, "
                     f"or ask the owner to set models.{role} in .safecracker/config.json")
+    return None
+
+
+def strings_in(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for v in value.values():
+            yield from strings_in(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from strings_in(v)
+
+
+def continue_reason(tool_input, dc_dir):
+    """Only a writer is ever continued: the reviewer and the consultant always start fresh."""
+    fresh = {"reviewer", "consultant"}
+    ids = set()
+    try:
+        for line in (dc_dir / RUNS_FILE).read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                run = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(run, dict) and run.get("role") in fresh and run.get("agent_id"):
+                ids.add(str(run["agent_id"]))
+    except OSError:
+        pass
+    for text in strings_in(tool_input):
+        if text in ids or "code-reviewer" in text or "consultant" in text.lower():
+            return ("the reviewer and the consultant always start fresh, so they can't be continued: start a "
+                    "new safecracker:code-reviewer for every review. Only the writer is kept across fix rounds.")
     return None
 
 
@@ -983,6 +1028,8 @@ def main():
         reason = file_tool_reason(tool_input, project, consultant)
     elif tool in AGENT_TOOLS:
         reason = agent_reason(tool_input, config)
+    elif tool == "SendMessage":
+        reason = continue_reason(tool_input, dc_dir)
     elif tool in WEB_TOOLS:
         reason = web_reason(tool, tool_input, agent, consultant)
     if reason:

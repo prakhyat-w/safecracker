@@ -126,7 +126,8 @@ def test_models_setting_is_read(repo):
 
 @pytest.mark.parametrize("models", [
     {"writer": "gpt-5"}, {"writer": "claude-opus-5-5"}, {"writer": "inherit"},
-    {"consultant": "opus"}, ["opus"], {"writer": ["opus"]},
+    {"consultant": "opus"}, ["opus"], {"writer": []}, {"writer": ["opus", "opus"]},
+    {"writer": ["opus", "gpt-5"]}, {"reviewer": ["opus", "sonnet"]},
 ])
 def test_bad_models_fall_back_with_a_warning(repo, models):
     write_config(repo, models=models)
@@ -134,10 +135,20 @@ def test_bad_models_fall_back_with_a_warning(repo, models):
     assert config["models"] == {} and len(warnings) == 1 and "models" in warnings[0]
 
 
-def test_without_models_the_writer_starts_on_its_default(repo):
-    assert run_hook("guard.py", agent("safecracker:code-writer"), repo).returncode == 0
-    proc = run_hook("guard.py", agent("safecracker:code-writer", "opus"), repo)
-    assert proc.returncode == 2 and "only the owner picks" in proc.stderr
+def test_by_default_the_writer_runs_on_sonnet_or_opus(repo):
+    for model in ("sonnet", "opus"):
+        assert run_hook("guard.py", agent("safecracker:code-writer", model), repo).returncode == 0
+    for model in (None, "haiku", "fable"):
+        proc = run_hook("guard.py", agent("safecracker:code-writer", model), repo)
+        assert proc.returncode == 2 and '"sonnet" or "opus"' in proc.stderr, model
+
+
+def test_a_writer_list_is_the_allowed_set(repo):
+    write_config(repo, models={"writer": ["haiku", "sonnet"]})
+    config, warnings = load_config(repo / ".safecracker")
+    assert config["models"] == {"writer": ["haiku", "sonnet"]} and warnings == []
+    assert run_hook("guard.py", agent("safecracker:code-writer", "haiku"), repo).returncode == 0
+    assert run_hook("guard.py", agent("safecracker:code-writer", "opus"), repo).returncode == 2
 
 
 def test_the_writer_must_start_on_the_owners_model(repo):
@@ -148,6 +159,32 @@ def test_the_writer_must_start_on_the_owners_model(repo):
         assert proc.returncode == 2 and 'model "opus"' in proc.stderr
     # The reviewer has no setting, so it still runs on its own default.
     assert run_hook("guard.py", agent("safecracker:code-reviewer"), repo).returncode == 0
+    proc = run_hook("guard.py", agent("safecracker:code-reviewer", "sonnet"), repo)
+    assert proc.returncode == 2 and "only the owner picks" in proc.stderr
+
+
+def test_writer_models_are_ordered_weakest_first(repo):
+    from safecracker_common import writer_models
+    assert writer_models({"models": {}}) == ["sonnet", "opus"]
+    assert writer_models({"models": {"writer": ["opus", "haiku", "sonnet"]}}) == ["haiku", "sonnet", "opus"]
+    assert writer_models({"models": {"writer": "opus"}}) == ["opus"]
+
+
+def message(repo, **tool_input):
+    data = {"hook_event_name": "PreToolUse", "tool_name": "SendMessage", "agent_type": "safecracker:coordinator",
+            "tool_input": tool_input}
+    return run_hook("guard.py", data, repo)
+
+
+def test_only_the_writer_is_continued(repo):
+    runs = repo / ".safecracker" / "runs.jsonl"
+    runs.write_text("\n".join(json.dumps(r) for r in [
+        {"role": "writer", "agent_id": "w-1"}, {"role": "reviewer", "agent_id": "r-1"},
+        {"role": "consultant", "agent_id": "c-1"}]) + "\n")
+    assert message(repo, to="w-1", message="Fix R1 and R2").returncode == 0
+    for target in ("r-1", "c-1", "safecracker:code-reviewer", "safecracker:consultant"):
+        proc = message(repo, to=target, message="Look again")
+        assert proc.returncode == 2 and "always start fresh" in proc.stderr, target
 
 
 def test_the_reviewer_setting_and_the_older_task_tool(repo):
@@ -166,4 +203,4 @@ def test_the_guard_hook_sees_agent_calls():
     from conftest import ROOT
     hooks = json.loads((ROOT / "hooks" / "hooks.json").read_text())
     matcher = hooks["hooks"]["PreToolUse"][0]["matcher"].split("|")
-    assert {"Agent", "Task"} <= set(matcher)
+    assert {"Agent", "Task", "SendMessage"} <= set(matcher)

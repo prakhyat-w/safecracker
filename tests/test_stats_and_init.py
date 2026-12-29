@@ -136,3 +136,31 @@ def test_models_used_are_listed_per_agent():
                                    "reviewer": {"claude-opus-5-5": 1}}
     assert ("- **Models:** writer claude-sonnet-5-5 (1 run), claude-opus-5-5 (1 run); "
             "reviewer claude-opus-5-5 (1 run)") in stats.render(s)
+
+
+def test_stats_split_by_writer_model_and_show_escalations():
+    def w(agent, branch, model):
+        return {"role": "writer", "agent_id": agent, "branch": branch, "model": model,
+                "tokens": {"input": 100, "output": 10}}
+
+    def r(agent, branch, verdict):
+        return {"role": "reviewer", "agent_id": agent, "branch": branch, "model": "claude-opus-5-5",
+                "verdict": verdict, "findings": [] if verdict == "APPROVED" else ["bug"], "tokens": {"input": 50}}
+
+    runs = [
+        w("w1", "feat/1", "claude-opus-5-5"), r("r1", "feat/1", "APPROVED"),
+        w("w2", "feat/2", "claude-sonnet-5-5"), r("r2", "feat/2", "CHANGES REQUIRED"),
+        w("w2", "feat/2", "claude-sonnet-5-5"),  # the same writer, continued
+        r("r3", "feat/2", "CHANGES REQUIRED"),
+        w("w3", "feat/2", "claude-opus-5-5"), r("r4", "feat/2", "APPROVED"),  # escalated
+        {"role": "coordinator", "session_id": "s1", "tokens": {"input": 1000, "cache_read": 9000, "output": 5}},
+    ]
+    s = stats.summarize(runs)
+    assert s["by_writer_model"]["opus"]["tasks"] == 1 and s["by_writer_model"]["opus"]["first_pass"] == 1
+    sonnet = s["by_writer_model"]["sonnet"]
+    assert sonnet["tasks"] == 1 and sonnet["rounds"] == 3 and sonnet["escalated"] == 1
+    out = stats.render(s)
+    assert "## By writer model" in out
+    assert "| sonnet | 1 | 0 (0%) | 3.0 | 1 |" in out and "| opus | 1 | 1 (100%) | 1.0 | 0 |" in out
+    assert "| `feat/2` | sonnet ↑ |" in out
+    assert "The coordinator used 5.0k input tokens per task across 1 session(s)" in out

@@ -22,7 +22,7 @@ The [README](../README.md) covers what the crew does. This page covers what's in
 
 ## What the guard checks
 
-Before every Bash, Read, Grep, Glob, Write, Edit, WebFetch, WebSearch and Agent tool call, `scripts/guard.py` checks the command, file path, URL or agent model. It blocks:
+Before every Bash, Read, Grep, Glob, Write, Edit, WebFetch, WebSearch, Agent and SendMessage tool call, `scripts/guard.py` checks the command, file path, URL or agent model. It blocks:
 
 - force-pushes and pushes to `main`, `master`, the default branch and any `protected_branches`
 - merging pull requests, with `gh` or GitHub's API
@@ -30,7 +30,8 @@ Before every Bash, Read, Grep, Glob, Write, Edit, WebFetch, WebSearch and Agent 
 - changing `.safecracker/config.json` or deleting `.safecracker/`
 - writing to `.safecracker/consultant/`, the Fixer's memory and archive, which only the hooks do
 - web search and fetch by the Planner, the Hands or the Inspector (only the Fixer uses the web)
-- starting the Hands or the Inspector on a model other than the one `models` sets, or on any model the Planner picks itself when it sets none
+- starting the Hands on a model that isn't in `models.writer` (by default Sonnet or Opus), or the Inspector on a model other than `models.reviewer`, or on any model the Planner picks itself when that's unset
+- continuing the Inspector or the Fixer with SendMessage, so each review and consult starts from fresh context (continuing the Hands across fix rounds is allowed)
 
 It looks inside `bash -c`, `eval`, `$(...)`, `find -exec`, wrappers like `sudo` and `xargs`, and heredocs fed to a shell, and ignores text that doesn't run, such as comments, commit messages and PR bodies.
 

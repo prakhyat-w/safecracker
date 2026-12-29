@@ -2,6 +2,20 @@
 
 All notable changes to SafeCracker, called devcrew before 0.6.0. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-29
+
+### Added
+- **The Planner picks the writer's model per task.** `models.writer` now takes a list of the models you allow, and defaults to `["sonnet", "opus"]`. Each task in `docs/PLAN.md` gets a `Writer:` line with the model and why: Sonnet for simple, mechanical changes, Opus for the rest. A task moves up a model, with a new writer, after two test-gate send-backs or a `bug` or `security` finding, and never moves down. A single model, as in `{"writer": "opus"}`, still works and turns the choice off. Haiku is opt-in.
+- **The same writer fixes each review round.** The Planner continues it with SendMessage instead of starting a new one, so it keeps its context. The guard blocks continuing the reviewer or the consultant, which always start fresh.
+- `/safecracker:stats` has a "By writer model" table (tasks, first-review approvals, rounds and escalations per starting model), a Writer column in the task table, and the coordinator's input tokens per task.
+- After merging, the Planner suggests a new session once a session has handled two or more tasks, since the coordinator re-reading its history is the biggest token cost.
+
+### Changed
+- With no `models` setting, the writer may run on Sonnet or Opus. Before, it ran on Sonnet only. Set `{"writer": "sonnet"}` to keep the old behavior.
+
+### Fixed
+- `/safecracker:stats` pastes the whole report into its reply. Before, the output stayed collapsed and only a summary showed.
+
 ## [0.6.0] - 2026-12-27
 
 ### Changed
