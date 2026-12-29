@@ -15,6 +15,7 @@ agent in .claude/settings.json and the lines in .gitignore.
 import json
 import shutil
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -102,6 +103,21 @@ def update_gitignore(project, done):
         done.append(f"added {', '.join(missing)} to .gitignore")
 
 
+def warn_if_tracked(project, done):
+    """Ignoring a path doesn't untrack it. A tracked memory gets swapped or deleted on branch switches."""
+    try:
+        out = subprocess.run(["git", "ls-files", "--", *IGNORE_LINES], cwd=project, capture_output=True,
+                             text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return
+    tracked = sorted({line.split("/")[0] + "/" + line.split("/")[1] if line.count("/") > 1 else line
+                      for line in out.stdout.splitlines() if line.strip()}) if out.returncode == 0 else []
+    if tracked:
+        done.append("warning: git tracks " + ", ".join(tracked) + ", which should stay local. Back it up, then "
+                    "run `git rm -r --cached " + " ".join(tracked) + "` and commit, on main and on each open "
+                    "branch. The files stay on disk.")
+
+
 def main(argv=None):
     project = Path((argv or sys.argv[1:] or ["."])[0]).resolve()
     done = []
@@ -114,6 +130,7 @@ def main(argv=None):
     copy_if_missing(TEMPLATES / "OWNER.md", project / "docs" / "OWNER.md", done)
     set_default_agent(project, done)
     update_gitignore(project, done)
+    warn_if_tracked(project, done)
     _, warnings = load_config(project / ".safecracker")
     done += [f"warning: {w}" for w in warnings]
     print("safecracker init:\n" + "\n".join(f"- {line}" for line in done))

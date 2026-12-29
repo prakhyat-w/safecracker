@@ -45,6 +45,7 @@ from safecracker_common import (
     MODEL_ROLES,
     RUNS_FILE,
     SAFECRACKER_DIR,
+    STATE_DIR,
     config_file_error,
     current_branch,
     default_branch,
@@ -970,19 +971,37 @@ def agent_reason(tool_input, config):
     return None
 
 
-def strings_in(value):
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for v in value.values():
-            yield from strings_in(v)
-    elif isinstance(value, list):
-        for v in value:
-            yield from strings_in(v)
+FRESH_NAMES_FILE = "fresh-agents.json"  # names given to reviewers and consultants, in STATE_DIR
+
+
+def remember_fresh_name(tool_input, dc_dir):
+    """A reviewer or consultant started with a name can be addressed by it, so keep the name to check against."""
+    started, name = tool_input.get("subagent_type") or "", tool_input.get("name")
+    if started not in ("safecracker:code-reviewer", "safecracker:consultant") or not isinstance(name, str):
+        return
+    path = dc_dir / STATE_DIR / FRESH_NAMES_FILE
+    try:
+        names = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(names, list):
+            names = []
+    except (OSError, ValueError):
+        names = []
+    if name not in names:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps((names + [name])[-200:]), encoding="utf-8")
+        except OSError:
+            pass
 
 
 def continue_reason(tool_input, dc_dir):
-    """Only a writer is ever continued: the reviewer and the consultant always start fresh."""
+    """Only a writer is ever continued: the reviewer and the consultant always start fresh.
+
+    Only the recipient is checked. The message itself may well mention the reviewer or the consultant,
+    as in "the reviewer found two bugs", and that's no reason to block it."""
+    to = tool_input.get("to")
+    if not isinstance(to, str):
+        return None
     fresh = {"reviewer", "consultant"}
     ids = set()
     try:
@@ -995,10 +1014,16 @@ def continue_reason(tool_input, dc_dir):
                 ids.add(str(run["agent_id"]))
     except OSError:
         pass
-    for text in strings_in(tool_input):
-        if text in ids or "code-reviewer" in text or "consultant" in text.lower():
-            return ("the reviewer and the consultant always start fresh, so they can't be continued: start a "
-                    "new safecracker:code-reviewer for every review. Only the writer is kept across fix rounds.")
+    try:
+        names = json.loads((dc_dir / STATE_DIR / FRESH_NAMES_FILE).read_text(encoding="utf-8"))
+        if isinstance(names, list):
+            ids.update(n for n in names if isinstance(n, str))
+    except (OSError, ValueError):
+        pass
+    target = to.strip()
+    if target in ids or "reviewer" in target.lower() or "consultant" in target.lower():
+        return ("the reviewer and the consultant always start fresh, so they can't be continued: start a "
+                "new safecracker:code-reviewer for every review. Only the writer is kept across fix rounds.")
     return None
 
 
@@ -1028,6 +1053,8 @@ def main():
         reason = file_tool_reason(tool_input, project, consultant)
     elif tool in AGENT_TOOLS:
         reason = agent_reason(tool_input, config)
+        if not reason:
+            remember_fresh_name(tool_input, dc_dir)
     elif tool == "SendMessage":
         reason = continue_reason(tool_input, dc_dir)
     elif tool in WEB_TOOLS:

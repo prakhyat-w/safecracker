@@ -212,3 +212,26 @@ def test_import_without_safecracker_says_so(tmp_path):
     proc = subprocess.run([sys.executable, str(SCRIPTS / "import_consults.py"), str(tmp_path)],
                           capture_output=True, text=True)
     assert proc.returncode == 0 and "Run /safecracker:init first" in proc.stdout
+
+
+def test_a_long_context_fits_inline_and_the_rest_goes_to_a_file_the_consultant_can_read(repo):
+    # Vibeproof-sized: a memory near the limit and three long consults.
+    for i in range(3):
+        long_reply = REPLY.replace("fine.", "fine. " + f"detail {i} " * 1500)
+        stop(repo, long_reply, SKILL_PROMPT.format(question=f"Question {i}: " + "why " * 900))
+    mem = repo / ".safecracker" / "consultant" / "memory.md"
+    mem.write_text(mem.read_text() + "".join(f"- [mine] note {i} " + "x" * 150 + "\n" for i in range(110)))
+    out = context(repo)
+    full = repo / ".safecracker" / "state" / "consult-context.md"
+    assert len(out) <= 26000, len(out)
+    assert "Read `.safecracker/state/consult-context.md` before you answer" in out
+    assert out.index("consult-context.md") < 400  # near the top, inside any preview
+    assert full.is_file() and len(full.read_text()) > 26000
+    assert "detail 2" in full.read_text() and "## Your memory" in out
+    assert guard(repo, "Read", CONSULTANT, file_path=str(full)).returncode == 0
+
+
+def test_a_short_context_stays_inline(repo):
+    stop(repo, REPLY, SKILL_PROMPT.format(question="Is the cap right?"))
+    out = context(repo)
+    assert "consult-context.md" not in out and "Is the cap right?" in out

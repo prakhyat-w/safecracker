@@ -2,6 +2,16 @@
 
 All notable changes to SafeCracker, called devcrew before 0.6.0. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.7.1] - 2026-12-29
+
+### Fixed
+- The guard blocked the coordinator from sending fixes to the same writer whenever the message mentioned the reviewer or the consultant, as most must-fix lists do, so every fix round started a new writer. It now checks only who the message goes to: a reviewer or consultant, by agent id or by the name it was started with.
+
+- The consultant could be working from a 2,000-character preview of its context. Claude Code shows a skill's command output inline only up to about 30,000 characters and saves the rest to its own session folder, which the guard (rightly) keeps the consultant out of. With a long memory and three recent consults, the context passed that. Now it stays under 26,000 characters: when it's longer, the full version goes to `.safecracker/state/consult-context.md` inside the project, and the shortened one keeps the memory, lists the recent consults, and tells the consultant to read the file first.
+
+### Added
+- `/safecracker:init` warns when git tracks `.safecracker/consultant/` or SafeCracker's other local files, and says how to untrack them. A `.gitignore` line doesn't untrack a file that's already committed, and a tracked memory gets swapped or deleted when you switch branches.
+
 ## [0.7.0] - 2026-12-29
 
 ### Added

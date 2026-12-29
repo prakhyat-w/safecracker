@@ -182,9 +182,24 @@ def test_only_the_writer_is_continued(repo):
         {"role": "writer", "agent_id": "w-1"}, {"role": "reviewer", "agent_id": "r-1"},
         {"role": "consultant", "agent_id": "c-1"}]) + "\n")
     assert message(repo, to="w-1", message="Fix R1 and R2").returncode == 0
+    # The message can name the reviewer or the consultant: only the recipient counts.
+    said = ("The safecracker:code-reviewer asked for changes. Fix R1 (bug) and R2, and keep the consultant's "
+            "decision on the info cap. The reviewer is r-1.")
+    assert message(repo, to="w-1", summary="Fix the code-reviewer's findings", message=said).returncode == 0
     for target in ("r-1", "c-1", "safecracker:code-reviewer", "safecracker:consultant"):
         proc = message(repo, to=target, message="Look again")
         assert proc.returncode == 2 and "always start fresh" in proc.stderr, target
+
+
+def test_a_reviewer_started_with_a_name_cant_be_continued_by_it(repo):
+    start = agent("safecracker:code-reviewer")
+    start["tool_input"]["name"] = "check-26"
+    assert run_hook("guard.py", start, repo).returncode == 0
+    writer = agent("safecracker:code-writer", "opus")
+    writer["tool_input"]["name"] = "build-26"
+    assert run_hook("guard.py", writer, repo).returncode == 0
+    assert message(repo, to="check-26", message="Look again").returncode == 2
+    assert message(repo, to="build-26", message="Fix R1").returncode == 0
 
 
 def test_the_reviewer_setting_and_the_older_task_tool(repo):

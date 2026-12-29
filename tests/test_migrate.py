@@ -60,3 +60,21 @@ def test_consult_context_points_a_legacy_project_at_init(tmp_path):
     proc = subprocess.run([sys.executable, str(SCRIPTS / "consult_context.py"), str(project)],
                           capture_output=True, text=True)
     assert "moves it to .safecracker/" in proc.stdout
+
+
+def test_init_warns_when_the_consultant_memory_is_tracked(tmp_path):
+    import subprocess
+    run = lambda *a: subprocess.run(a, cwd=tmp_path, check=True, capture_output=True)
+    run("git", "init", "-q")
+    memory = tmp_path / ".safecracker" / "consultant" / "memory.md"
+    memory.parent.mkdir(parents=True)
+    memory.write_text("- [open] x\n")
+    run("git", "add", "-f", str(memory))
+    out = subprocess.run([sys.executable, str(SCRIPTS / "init_project.py"), str(tmp_path)],
+                         capture_output=True, text=True)
+    assert "git tracks .safecracker/consultant" in out.stdout
+    assert "git rm -r --cached .safecracker/consultant" in out.stdout
+    run("git", "rm", "-r", "-q", "--cached", ".safecracker/consultant")
+    out = subprocess.run([sys.executable, str(SCRIPTS / "init_project.py"), str(tmp_path)],
+                         capture_output=True, text=True)
+    assert "git tracks" not in out.stdout and memory.is_file()
