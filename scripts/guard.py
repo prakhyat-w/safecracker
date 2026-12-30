@@ -26,6 +26,10 @@ and gh recognized by any path (/usr/bin/git, git.exe). Text that doesn't run is 
 comments, URLs, commit and tag messages, PR titles and bodies, echoed text, searches,
 and heredoc bodies that a command reads as data.
 
+With --standalone (the safecracker-guard plugin), it also runs in projects without a .safecracker/
+directory, with the default settings, and reads .safecracker/config.json when there is one. It
+never creates that directory, since the full plugin's hooks switch on when it exists.
+
 This is a guardrail against an agent's mistakes, not a sandbox: an agent that writes a
 script to get around it can. Exit code 2 blocks the tool call and tells Claude why.
 """
@@ -1027,12 +1031,16 @@ def continue_reason(tool_input, dc_dir):
     return None
 
 
-def main():
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    standalone = "--standalone" in args
     data = read_hook_input()
     project = project_dir(data)
     dc_dir = safecracker_dir(project)
     if dc_dir is None:
-        return 0
+        if not standalone:
+            return 0
+        dc_dir = project / SAFECRACKER_DIR  # not created: nothing is read or written there
     config, _ = load_config(dc_dir)
     config["unreadable"] = config_file_error(dc_dir)
     tool = data.get("tool_name")
@@ -1053,14 +1061,14 @@ def main():
         reason = file_tool_reason(tool_input, project, consultant)
     elif tool in AGENT_TOOLS:
         reason = agent_reason(tool_input, config)
-        if not reason:
+        if not reason and dc_dir.is_dir():
             remember_fresh_name(tool_input, dc_dir)
     elif tool == "SendMessage":
         reason = continue_reason(tool_input, dc_dir)
     elif tool in WEB_TOOLS:
         reason = web_reason(tool, tool_input, agent, consultant)
     if reason:
-        print(f"safecracker guard: {reason}", file=sys.stderr)
+        print(f"{'safecracker-guard' if standalone else 'safecracker guard'}: {reason}", file=sys.stderr)
         return 2
     return 0
 

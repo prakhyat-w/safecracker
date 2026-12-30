@@ -55,6 +55,14 @@ Nobody touches `main`. The first five are enforced by hooks, not by asking nicel
 
 If Python is missing, the guard blocks the action rather than skipping its check. It's a guardrail, not a sandbox: it stops the direct ways an agent could break these rules, which is what goes wrong in practice, but not an agent that writes and runs a script to get around it. Every hook does nothing in a repository without a `.safecracker/` folder.
 
+### Just want the guard?
+
+<img src="plugins/safecracker-guard/assets/icon.svg" width="96" align="left" alt="SafeCracker Guard's icon: a guard robot scanning five robot bugs with red lasers, in front of the vault">
+
+**[SafeCracker Guard](plugins/safecracker-guard/README.md)** is these house rules on their own: no pushes to `main`, no force-pushes, no merges, no reading `.env`. It works in every repo, with plain Claude Code or any other workflow, and needs no setup: `claude plugin install safecracker-guard@safecracker`.
+
+<br clear="left">
+
 ## Install
 
 ```bash
@@ -116,6 +124,7 @@ For a new project:
 | Command | What it does |
 |---|---|
 | `/safecracker:init` | Sets up a repository. Safe to run again. |
+| `/safecracker:review [PR or focus]` | The Inspector reviews the current branch, or a pull request by number, with no plan or task needed. |
 | `/safecracker:consult [question]` | The Fixer's second opinion on the Planner's latest reply, or on whatever you ask. |
 | `/safecracker:brief [idea or change]` | Has the Fixer draft `docs/BRIEF.md`, or update the brief you have. |
 | `/safecracker:stats` | Turns the run log into a report. `--out docs/safecracker-stats.md` saves it. |
@@ -191,6 +200,7 @@ The 19 unrecorded tasks come from an earlier version that couldn't always read t
 | `gate_timeout_seconds` | `540` | How long `.safecracker/check.sh` may run (30 to 570). |
 | `protected_branches` | `[]` | Branches the crew can't push to, besides `main`, `master` and the default branch. |
 | `allow_force_with_lease` | `false` | Lets the crew run `git push --force-with-lease` on feature branches, for example after a rebase. `--force` stays blocked. |
+| `compact_window` | `200000` | How many tokens the Planner's session may reach before Claude Code compacts it (100,000 to 1,000,000). `/safecracker:init` writes it to `.claude/settings.json` as `autoCompactWindow`. |
 | `models` | `{"writer": ["sonnet", "opus"]}` | The models the Hands may run on, and the Inspector's model. `writer` takes one model or a list; `reviewer` takes one. The choices are `sonnet`, `opus`, `haiku` and `fable`. Without a `reviewer`, the Inspector runs on Opus. |
 
 ### Picking the models
@@ -215,6 +225,28 @@ The Planner passes the model each time it starts the Hands or the Inspector, and
 A stronger writer doesn't make the Inspector less useful. The review catches what the writer was sure about because it starts from fresh context and can't edit anything, not because it runs on a bigger model.
 
 Without the file, the defaults apply. A value out of range or an unknown key falls back to the default, with a warning in `/safecracker:init` and `/safecracker:consult`. The test gate is `.safecracker/check.sh`, a plain shell script you control; a non-zero exit fails it. The Planner's first task in a new repository fills it in.
+
+### Keeping the Planner's costs down
+
+The biggest token cost isn't writing or reviewing. It's the Planner re-reading its own conversation, because every turn sends the whole history again. On one real project, 190M of the Planner's 193.5M input tokens were cache reads: the conversation, sent again. Three things keep that down:
+
+- **A smaller compact window.** Opus sessions compact at about 367K tokens by default. SafeCracker sets 200K, so each request stays smaller. Change it with `compact_window`, then run `/safecracker:init` again. A window you saved yourself with `/autocompact` can take precedence.
+- **Summaries that keep the work.** Before Claude Code compacts, a hook tells it what the summary must keep: the task, the branch and PR, open must-fix items, your decisions from this session, and which writer is working. Finished tasks are dropped, since they're in `docs/PLAN.md` and the journal.
+- **`/clear` after each merge.** The Planner suggests it once PLAN.md is up to date. When a session starts, clears or compacts, a hook hands it the branch, the plan's progress and the latest journal entries, so it picks up the next task without the old history.
+
+`/safecracker:stats` shows the Planner's input tokens per task and how large its sessions grew, so you can see whether it's working.
+
+## Ask the Inspector yourself
+
+`/safecracker:review` runs the Inspector on any work, not just the crew's: your own branch, a teammate's pull request, or a change from another tool. It's the same read-only reviewer with the same categories, judging the change against what its PR description or commits say it does.
+
+```text
+/safecracker:review
+/safecracker:review 42
+/safecracker:review 42 focus on the token refresh
+```
+
+With a PR number, it reads the PR without checking it out, so your work in progress stays put, and it doesn't run your tests on code that isn't on disk. Its verdict goes in the journal as an owner review, and `/safecracker:stats` counts it separately from the crew's review rounds.
 
 ## FAQ
 
@@ -243,9 +275,12 @@ SafeCracker runs on your machine, and its hooks only act in repositories with a 
 - **When the Hands finish:** `scripts/subagent_stop.py` runs your `.safecracker/check.sh` and records the result.
 - **When the Inspector or the Fixer finishes:** the same script records the verdict and findings. For the Fixer it also archives your question and its whole reply in `.safecracker/consultant/archive/`, and adds the reply's memory lines to `.safecracker/consultant/memory.md`, after checking that any decision filed as yours quotes your words.
 - **At the end of each turn:** `scripts/session_usage.py` reads Claude Code's local transcript to count tokens, and `scripts/capture_message.py` saves the Planner's last three replies to `.safecracker/state/`.
+- **When a session starts, clears or compacts:** `scripts/session_start.py` reads `docs/PLAN.md`, `.safecracker/journal.md` and the current branch, and adds a few lines on where the work stands.
+- **Before Claude Code compacts a session:** `scripts/compact_notes.py` tells it what the summary must keep.
+- **When you run `/safecracker:review`:** `scripts/review_context.py` reads the branch, its commits and changed files, `git status`, and the open pull requests with `gh pr list`.
 - **When you run `/safecracker:consult` or `/safecracker:brief`:** `scripts/consult_context.py` reads those saved replies, the Fixer's memory and archive, `git status` and `git log`, and lists open pull requests with `gh pr list`.
 - **When you run `/safecracker:import-history`:** `scripts/import_consults.py` reads Claude Code's local transcripts for this project (in `~/.claude/projects/`) and `.safecracker/journal.md`, and writes what it finds to the archive.
-- **What it writes:** `.safecracker/runs.jsonl` (token counts, models, branch names, verdicts, diff sizes), `.safecracker/journal.md`, `.safecracker/state/` and `.safecracker/consultant/`. `/safecracker:init` also creates `.safecracker/check.sh`, `.safecracker/config.json`, `CLAUDE.md` and `docs/OWNER.md`, sets `"agent"` in `.claude/settings.json`, and adds lines to `.gitignore`.
+- **What it writes:** `.safecracker/runs.jsonl` (token counts, models, branch names, verdicts, diff sizes), `.safecracker/journal.md`, `.safecracker/state/` and `.safecracker/consultant/`. `/safecracker:init` also creates `.safecracker/check.sh`, `.safecracker/config.json`, `CLAUDE.md` and `docs/OWNER.md`, sets `"agent"` and `"autoCompactWindow"` in `.claude/settings.json`, and adds lines to `.gitignore`.
 - **Network:** the scripts make no requests of their own apart from `gh pr list`. The manifest declares the hosts this reaches, `github.com` and `api.github.com`. The crew pushes branches and opens pull requests with your own `git` and `gh` credentials, and the Fixer uses Claude Code's web search and fetch tools to check facts.
 
 Every agent, hook and script is described in [How SafeCracker works](docs/HOW-IT-WORKS.md).
@@ -256,7 +291,10 @@ Every agent, hook and script is described in [How SafeCracker works](docs/HOW-IT
 python3 -m pytest -q                                   # hook script tests
 claude plugin validate . --profile directory --strict  # the plugin directory's checks
 claude --plugin-dir .                                  # try the plugin from this checkout
+python3 tools/build_guard.py                           # copy the guard into plugins/safecracker-guard
 ```
+
+The guard is edited only in `scripts/`. `tools/build_guard.py` copies it into the SafeCracker Guard plugin, and a test fails if the copies differ.
 
 The graphics in `assets/` come from the SVG files in `assets/src/`.
 

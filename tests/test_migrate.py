@@ -35,7 +35,7 @@ def test_init_moves_a_devcrew_project_over(tmp_path):
     assert json.loads((new / "config.json").read_text()) == {"max_fix_rounds": 2}  # the owner's settings kept
     assert "keep" in (new / "consultant" / "memory.md").read_text()
     settings = json.loads((project / ".claude" / "settings.json").read_text())
-    assert settings == {"agent": "safecracker:coordinator", "x": 1}
+    assert settings == {"agent": "safecracker:coordinator", "x": 1, "autoCompactWindow": 200000}
     ignore = (project / ".gitignore").read_text()
     assert ".devcrew" not in ignore and ".safecracker/state/" in ignore and ".safecracker/consultant/" in ignore
     assert "node_modules/" in ignore and ignore.count(".safecracker/state/") == 1

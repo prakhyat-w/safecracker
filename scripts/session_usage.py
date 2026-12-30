@@ -5,7 +5,8 @@ The transcript total is cumulative, so stats keeps the last record per session.
 
 import sys
 
-from safecracker_common import append_run, safecracker_dir, project_dir, read_hook_input, transcript_usage
+from safecracker_common import (append_run, peak_context, project_dir, read_hook_input, safecracker_dir,
+                               transcript_usage)
 
 
 def main():
@@ -20,6 +21,7 @@ def main():
             "session_id": data.get("session_id"),
             "model": model,
             "tokens": tokens,
+            "peak_context": peak_context(data.get("transcript_path")),
         })
     return 0
 

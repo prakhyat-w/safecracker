@@ -1,6 +1,6 @@
 {
   "name": "safecracker",
-  "description": "SafeCracker: a coordinator, code writer, strict code reviewer and consultant for Claude Code.",
+  "description": "SafeCracker: a coordinator, code writer, strict code reviewer and consultant for Claude Code, and SafeCracker Guard, its guardrails on their own.",
   "owner": {
     "name": "Prakhyat Wadhwa"
   },
@@ -8,6 +8,10 @@
     {
       "name": "safecracker",
       "source": "./"
+    },
+    {
+      "name": "safecracker-guard",
+      "source": "./plugins/safecracker-guard"
     }
   ]
 }
