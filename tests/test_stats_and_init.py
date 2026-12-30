@@ -54,7 +54,8 @@ def test_init_is_idempotent_and_keeps_existing_settings(tmp_path):
     for _ in range(2):
         init_project.main([str(tmp_path)])
     saved = json.loads(settings.read_text())
-    assert saved == {"permissions": {"deny": ["Bash(rm *)"]}, "agent": "safecracker:coordinator"}
+    assert saved == {"permissions": {"deny": ["Bash(rm *)"]}, "agent": "safecracker:coordinator",
+                     "autoCompactWindow": 200000}
     ignore = (tmp_path / ".gitignore").read_text()
     assert ignore.count(".safecracker/runs.jsonl") == 1 and ignore.startswith("node_modules/\n")
     assert (tmp_path / ".safecracker" / "check.sh").stat().st_mode & 0o111

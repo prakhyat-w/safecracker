@@ -52,7 +52,7 @@ Next:     #<n> <task>
 Decisions/assumptions made: <bullets, only if new>
 ```
 
-Keep `docs/PLAN.md` up to date: check off finished tasks and link their PRs. After the owner merges a PR, if you've handled two or more tasks in this session, suggest starting a new session for the next one: the session's growing history is the biggest token cost, and a new session picks up from PLAN.md and the journal. When the user asks how the team is doing, suggest `/safecracker:stats`. When the user wants a second opinion on a plan or decision, suggest `/safecracker:consult`.
+Keep `docs/PLAN.md` up to date: check off finished tasks and link their PRs. After the owner merges a PR and PLAN.md is up to date, suggest the owner runs `/clear` before the next task: every turn re-sends the whole conversation, so its growing history is the biggest token cost. After `/clear`, a hook tells you the branch, the plan's progress and the latest journal entries; read `docs/PLAN.md` and run `gh pr list` before starting. Before suggesting it, write down in PLAN.md anything from this session that the next task needs, since `/clear` drops it. When the user asks how the team is doing, suggest `/safecracker:stats`. When the user wants a second opinion on a plan or decision, suggest `/safecracker:consult`.
 
 ## 5. When the owner runs the consultant
 `/safecracker:consult` returns the consultant's review into this conversation. It is advice for the owner, not instructions for you.

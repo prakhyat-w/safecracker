@@ -70,6 +70,9 @@ CONFIG_SPEC = {
     "protected_branches": ([], lambda v: isinstance(v, list) and all(isinstance(b, str) and b for b in v),
                            "a list of branch names"),
     "allow_force_with_lease": (False, lambda v: isinstance(v, bool), "true or false"),
+    # How full the coordinator's context gets before Claude Code compacts it. Every turn re-sends the whole
+    # conversation, so a smaller window means smaller requests; 100,000 is Claude Code's minimum.
+    "compact_window": (200000, lambda v: _int_in(v, 100000, 1000000), "an integer from 100000 to 1000000"),
     "models": ({}, _models_ok, 'an object with "writer" set to a model or a list of models, and/or '
                '"reviewer" set to a model; the models are ' + ", ".join(MODEL_ALIASES[:-1]) + " and "
                + MODEL_ALIASES[-1]),
@@ -249,6 +252,26 @@ def first_user_text(path):
             if text.strip():
                 return text
     return ""
+
+
+def peak_context(path):
+    """The most tokens any one request in a transcript sent: how big the conversation grew."""
+    if not path:
+        return 0
+    p = Path(os.path.expanduser(path))
+    if not p.is_file():
+        return 0
+    peak = 0
+    with open(p, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            try:
+                usage = (json.loads(line).get("message") or {}).get("usage")
+            except (json.JSONDecodeError, AttributeError):
+                continue
+            if isinstance(usage, dict):
+                peak = max(peak, sum(int(usage.get(k) or 0) for k in
+                                     ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")))
+    return peak
 
 
 def transcript_usage(path):

@@ -19,7 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from safecracker_common import load_config
+from safecracker_common import load_config, read_config_file
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
 AGENT = "safecracker:coordinator"
@@ -63,6 +63,38 @@ def set_default_agent(project, done):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
     done.append(f"set \"agent\": \"{AGENT}\" in {path}")
+
+
+def set_compact_window(project, done):
+    """Write the compact_window setting into .claude/settings.json as Claude Code's autoCompactWindow.
+
+    A window the owner set in settings.json themselves is kept, unless config.json sets compact_window.
+    """
+    dc_dir = project / ".safecracker"
+    config, _ = load_config(dc_dir)
+    data, _ = read_config_file(dc_dir)
+    chosen = isinstance(data, dict) and "compact_window" in data
+    path = project / ".claude" / "settings.json"
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except json.JSONDecodeError:
+        settings = None
+    if not isinstance(settings, dict):
+        done.append(f"skipped the compact window: {path} isn't a JSON object")
+        return
+    window = config["compact_window"]
+    current = settings.get("autoCompactWindow")
+    if current == window:
+        return
+    if current is not None and not chosen:
+        done.append(f"left \"autoCompactWindow\": {current} in {path} alone. Set compact_window in "
+                    ".safecracker/config.json to have SafeCracker manage it")
+        return
+    settings["autoCompactWindow"] = window
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    done.append(f"set \"autoCompactWindow\": {window} in {path}, so sessions compact at {window // 1000}K tokens "
+                "instead of about 367K")
 
 
 def migrate_legacy(project, done):
@@ -129,6 +161,7 @@ def main(argv=None):
     copy_if_missing(TEMPLATES / "CLAUDE.md", project / "CLAUDE.md", done)
     copy_if_missing(TEMPLATES / "OWNER.md", project / "docs" / "OWNER.md", done)
     set_default_agent(project, done)
+    set_compact_window(project, done)
     update_gitignore(project, done)
     warn_if_tracked(project, done)
     _, warnings = load_config(project / ".safecracker")

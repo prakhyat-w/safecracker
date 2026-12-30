@@ -43,6 +43,8 @@ RECOMMENDATION = re.compile(r"^\W*R\d+\.\s+\S.*$", re.MULTILINE)
 BRIEF_WRITTEN = re.compile(r"^\W*BRIEF UPDATED:\s*(\S+)", re.MULTILINE)
 
 
+OWNER_REVIEW_MARKER = "The project owner asked for a review."  # the first line of skills/review/SKILL.md
+
 def run_check(project, dc_dir, timeout):
     script = dc_dir / "check.sh"
     if not script.is_file():
@@ -190,12 +192,15 @@ def main():
 
     if role == "reviewer":
         message = agent_reply(data)
+        owner = first_user_text(data.get("agent_transcript_path")).lstrip().startswith(OWNER_REVIEW_MARKER)
+        if owner:
+            entry["kind"] = "owner-review"  # /safecracker:review, not a round of a task's review loop
         entry["verdict"], entry["findings"] = parse_review(message)
         if not message:
             entry["reply_missing"] = True
         append_run(dc_dir, entry)
         items = finding_lines(message) if entry["verdict"] != "APPROVED" else []
-        append_journal(dc_dir, entry["branch"], f"Review: {entry['verdict']}",
+        append_journal(dc_dir, entry["branch"], f"{'Owner review' if owner else 'Review'}: {entry['verdict']}",
                        "\n".join(items) if items else "")
         return 0
 

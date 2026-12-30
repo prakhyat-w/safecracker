@@ -34,7 +34,7 @@ def summarize(runs):
     tasks = defaultdict(lambda: {
         "reviews": {}, "gate_blocks": 0, "diff": None,
         "agents": {}, "first_ts": None, "last_ts": None, "writer_ids": [], "writer_models": []})
-    coordinator, consultant, prs = {}, {}, {}
+    coordinator, consultant, prs, peaks, owner_reviews = {}, {}, {}, {}, {}
     models = {"writer": {}, "reviewer": {}}
     for r in runs:
         role = r.get("role")
@@ -43,6 +43,12 @@ def summarize(runs):
             continue
         if role == "coordinator":
             coordinator[r.get("session_id")] = r.get("tokens") or {}
+            if r.get("peak_context"):
+                peaks[r.get("session_id")] = max(peaks.get(r.get("session_id"), 0), r["peak_context"])
+            continue
+        if role == "reviewer" and r.get("kind") == "owner-review":
+            # /safecracker:review: the owner's own review, not a round of a task's review loop.
+            owner_reviews[r.get("agent_id") or len(owner_reviews)] = r
             continue
         if role == "consultant":
             consultant[r.get("agent_id")] = r
@@ -73,6 +79,8 @@ def summarize(runs):
         tokens_by_role["coordinator"] = add_tokens(tokens_by_role["coordinator"], tok)
     for r in consultant.values():
         tokens_by_role["consultant"] = add_tokens(tokens_by_role["consultant"], r.get("tokens"))
+    for r in owner_reviews.values():
+        tokens_by_role["reviewer"] = add_tokens(tokens_by_role["reviewer"], r.get("tokens"))
     consult_verdicts = Counter(r.get("verdict", "UNKNOWN") for r in consultant.values())
 
     rows, findings = [], Counter()
@@ -135,6 +143,8 @@ def summarize(runs):
         "models_by_role": {role: dict(Counter(m.values()).most_common()) for role, m in models.items() if m},
         "by_writer_model": by_writer,
         "coordinator_sessions": len(coordinator),
+        "coordinator_peaks": sorted(peaks.values()),
+        "owner_reviews": dict(Counter(r.get("verdict", "UNKNOWN") for r in owner_reviews.values()).most_common()),
         "consultant_runs": dict(consult_verdicts.most_common()),
         "prs_logged": len(prs),
         "prs_without_approved_review": [
@@ -167,7 +177,7 @@ def total_input(tok):
 
 
 def render(s):
-    if not s["tasks"] and not s["consultant_runs"]:
+    if not (s["tasks"] or s["consultant_runs"] or s.get("owner_reviews") or s.get("coordinator_peaks")):
         return "# safecracker stats\n\nNo runs logged yet. Stats appear after the first task.\n"
     not_recorded = s.get("reviews_not_recorded", 0)
     lines = [
@@ -216,7 +226,16 @@ def render(s):
     if coordinator and s["tasks"]:
         lines += ["", f"The coordinator used {fmt_tokens(total_input(coordinator) // s['tasks'])} input tokens per task "
                   f"across {s.get('coordinator_sessions', 0)} session(s), most of it re-reading the session's own "
-                  "history. A new session every task or two keeps that down."]
+                  "history. Clearing it with /clear after each merge keeps that down."]
+    peaks = s.get("coordinator_peaks") or []
+    if peaks:
+        lines += ["", f"Coordinator sessions grew to {fmt_tokens(peaks[-1])} tokens at most "
+                  f"(the median session's largest request: {fmt_tokens(peaks[len(peaks) // 2])}). The compact_window "
+                  "setting caps it."]
+    owner = s.get("owner_reviews") or {}
+    if owner:
+        lines += ["", f"/safecracker:review ran {sum(owner.values())} time(s): "
+                  + ", ".join(f"{n} {v}" for v, n in owner.items()) + ". These aren't counted in the task numbers."]
     by_writer = s.get("by_writer_model") or {}
     if by_writer:
         lines += ["", "## By writer model", "",

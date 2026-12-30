@@ -2,6 +2,20 @@
 
 All notable changes to SafeCracker, called devcrew before 0.6.0. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-30
+
+### Added
+- **SafeCracker Guard, a second plugin.** The guard on its own, for any repo and any workflow: no pushes to protected branches, no force-pushes, no merges, no reading `.env`. Install it with `claude plugin install safecracker-guard@safecracker`. It runs `guard.py --standalone`, which works without `/safecracker:init`, reads `.safecracker/config.json` when there is one, and never creates `.safecracker/`. Its scripts are copied from `scripts/` by `tools/build_guard.py`, and a test fails if they drift. It has its own README and icon in `plugins/safecracker-guard/`.
+- **`/safecracker:review [PR or focus]`.** The Inspector, read-only as always, reviews the current branch or a pull request for the owner, with no plan or task needed. A PR is read with `gh` and `git fetch` without checking it out. Its verdict goes in the journal as an owner review, and stats count it apart from the crew's review rounds.
+- **A smaller compact window.** The new `compact_window` setting, 200,000 by default, is written to `.claude/settings.json` as `autoCompactWindow`, so the Planner's session compacts at 200K tokens instead of about 367K. A window you set in `settings.json` yourself is kept unless `config.json` sets `compact_window`.
+- **A PreCompact hook** (`compact_notes.py`) that tells Claude Code what the summary must keep: the task, branch and PR, open must-fix items, the owner's decisions from the session, the writer in use and the next step.
+- **A SessionStart hook** (`session_start.py`) for new, cleared and compacted sessions: the branch, the plan's progress, the first unchecked task and the latest journal entries.
+- `/safecracker:stats` shows how large the Planner's sessions grew, and how many owner reviews ran.
+
+### Changed
+- After a merge, the Planner suggests `/clear` instead of a new session, once PLAN.md holds what the next task needs.
+- `/safecracker:init` also sets `autoCompactWindow` in `.claude/settings.json`.
+
 ## [0.7.1] - 2026-12-29
 
 ### Fixed
