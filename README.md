@@ -78,17 +78,6 @@ SafeCracker works in Claude Code only: the terminal, the IDE extensions and the 
 
 **Requirements:** Claude Code 2.1.328 or later on a paid Claude plan, `git`, the [GitHub CLI](https://cli.github.com) signed in with `gh auth login`, Python 3.10+ and `sh`. On Windows, use WSL or Git Bash (it comes with Git for Windows). SafeCracker finds Python as `python3`, `python` or `py -3`; set `SAFECRACKER_PYTHON` to its full path if it's somewhere else. On Windows without Git Bash, Claude Code can't run SafeCracker's hooks, and because the guard fails closed it then blocks tool calls in every project, so install Git for Windows first.
 
-**Upgrading from devcrew:** SafeCracker was called devcrew before 0.6.0. Remove the old plugin and add the new one:
-
-```bash
-claude plugin uninstall devcrew@devcrew
-claude plugin marketplace remove devcrew
-claude plugin marketplace add prakhyat-w/safecracker
-claude plugin install safecracker@safecracker
-```
-
-Then run `/safecracker:init` in each project. It moves `.devcrew/` to `.safecracker/`, keeping your journal, run log, settings and the Fixer's memory, and updates `.claude/settings.json` and `.gitignore`. Commit the move, and start a new session.
-
 ## Pull your first job
 
 SafeCracker runs the whole job, from an idea to merged pull requests, not only the review.
