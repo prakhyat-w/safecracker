@@ -35,6 +35,7 @@ def summarize(runs):
         "reviews": {}, "gate_blocks": 0, "diff": None,
         "agents": {}, "first_ts": None, "last_ts": None, "writer_ids": [], "writer_models": []})
     coordinator, consultant, prs, peaks, owner_reviews = {}, {}, {}, {}, {}
+    noise, still_open, labelled = Counter(), 0, 0
     models = {"writer": {}, "reviewer": {}}
     for r in runs:
         role = r.get("role")
@@ -53,6 +54,13 @@ def summarize(runs):
         if role == "consultant":
             consultant[r.get("agent_id")] = r
             continue
+        if role == "owner":
+            if r.get("kind") == "noise":
+                noise[r.get("category") or "unknown"] += 1
+            continue
+        if role == "reviewer" and r.get("items"):
+            still_open += r.get("still_open", 0)
+            labelled += len(r["items"])
         if role not in ("writer", "reviewer"):
             continue
         t = tasks[r.get("branch") or "(no branch)"]
@@ -62,7 +70,7 @@ def summarize(runs):
         t["agents"][r.get("agent_id")] = (role, r.get("tokens") or {})
         if r.get("model"):
             models[role][r.get("agent_id")] = r["model"]
-            if role == "writer" and r.get("agent_id") not in t["writer_ids"]:
+            if role == "writer" and r.get("kind") != "tests" and r.get("agent_id") not in t["writer_ids"]:
                 t["writer_ids"].append(r.get("agent_id"))
                 t["writer_models"].append(family(r["model"]))
         if role == "writer":
@@ -134,6 +142,9 @@ def summarize(runs):
         "review_rounds": sum(r["rounds"] for r in reviewed),
         "findings_total": sum(findings.values()),
         "findings_by_category": dict(findings.most_common()),
+        "noise_by_category": dict(noise.most_common()),
+        "still_open": still_open,
+        "findings_logged": labelled,
         "gate_blocks": sum(r["gate_blocks"] for r in rows),
         "tasks_caught_by_gate": sum(1 for r in rows if r["gate_blocks"]),
         "insertions": sum(r["insertions"] for r in rows),
@@ -214,8 +225,23 @@ def render(s):
                      + ", ".join(f"{v.lower()}: {n}" for v, n in s["consultant_runs"].items()) + ")")
     lines.append("")
     if s["findings_by_category"]:
-        lines += ["## Reviewer findings by category", "", "| Category | Count |", "|---|---:|"]
-        lines += [f"| {cat} | {n} |" for cat, n in s["findings_by_category"].items()]
+        noise = s.get("noise_by_category") or {}
+        if noise:
+            lines += ["## Reviewer findings by category", "",
+                      "Noise is what you marked with /safecracker:noise. Useful is the rest: the share of "
+                      "findings you didn't mark, so it's an upper bound until you've gone through them.", "",
+                      "| Category | Count | Marked as noise | Useful |", "|---|---:|---:|---:|"]
+            for cat, n in s["findings_by_category"].items():
+                marked = noise.get(cat, 0)
+                lines.append(f"| {cat} | {n} | {marked} | {pct(n - marked, n)} |")
+            total, marked = sum(s["findings_by_category"].values()), sum(noise.values())
+            lines.append(f"| **all** | {total} | {marked} | {pct(total - marked, total)} |")
+        else:
+            lines += ["## Reviewer findings by category", "", "| Category | Count |", "|---|---:|"]
+            lines += [f"| {cat} | {n} |" for cat, n in s["findings_by_category"].items()]
+        if s.get("findings_logged"):
+            lines += ["", f"{s['still_open']} of the {s['findings_logged']} findings logged since 0.9.0 were "
+                      "raised again after a fix round (\"still open\")."]
         lines.append("")
     lines += ["## Tokens by agent", "", "| Agent | Input (incl. cache) | Cache reads | Output |",
               "|---|---:|---:|---:|"]

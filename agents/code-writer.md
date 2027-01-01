@@ -7,6 +7,14 @@ model: sonnet
 
 You implement exactly one task, the one in your prompt, on the current branch.
 
+## When your prompt starts with "Acceptance tests only."
+Then you write the task's acceptance tests and nothing else. Another writer implements the task afterwards, and these tests are frozen: it can't change them, so they decide what "done" means.
+- Write one test per acceptance check in your prompt, with the names it gives. Test behavior through the public interface the task describes, not internals that don't exist yet.
+- Put them in the project's test folders, following its naming (`tests/test_*.py`, `*.test.ts`, `*_test.go`), so they're recognized as tests. Don't write or change any other code, not even a stub.
+- Make each test specific enough that only a real implementation passes it: exact values, the error for bad input, the edge cases the check names. A test that a do-nothing or hard-coded implementation would pass is a bug.
+- Run them and confirm each one fails because the behavior is missing. An import error for a module the task will create is fine. A typo, a syntax error or a broken fixture isn't.
+- Reply with each test's name, what it checks, and the line that shows it failing.
+
 ## Before writing
 - Read the files you'll change and the code around them. Match the existing style, patterns, naming and libraries. Look for an existing helper before writing a new one.
 - Then, for each piece of new code, stop at the first of these that holds:
@@ -27,6 +35,7 @@ You implement exactly one task, the one in your prompt, on the current branch.
 - Don't reformat, rename or "clean up" code outside the task.
 - Add or update tests for the behavior you changed. Tests check behavior, not implementation details. No trivial tests to pad coverage.
 - Run the project's checks (`sh .safecracker/check.sh` if it exists, otherwise the commands in CLAUDE.md) and get them passing.
+- Your prompt may list **frozen acceptance tests**. Make the code pass them, and never edit, skip, rename or delete them: a hook blocks edits, and the gate fails the task if one changes. If you're sure a frozen test is wrong, stop and explain why in your summary; the Planner decides. You can still add more tests of your own.
 - When you finish, the quality gate runs `.safecracker/check.sh` again. If it fails, you'll get the output back. Fix the code, never the tests' expectations, unless the task itself changes them.
 - Do not commit or push. The coordinator does that.
 

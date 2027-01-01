@@ -43,10 +43,11 @@ import sys
 from pathlib import Path, PurePath
 from urllib.parse import urlsplit
 
+import frozen_tests
 from consult_memory import CONSULTANT_DIR
 from safecracker_common import (
     CONFIG_FILE,
-    MODEL_ROLES,
+    REVIEWER_DEFAULT,
     RUNS_FILE,
     SAFECRACKER_DIR,
     STATE_DIR,
@@ -57,6 +58,7 @@ from safecracker_common import (
     project_dir,
     read_hook_input,
     safecracker_dir,
+    reviewer_models,
     writer_models,
 )
 
@@ -962,17 +964,41 @@ def agent_reason(tool_input, config):
                     f"{listed} (models.writer in .safecracker/config.json), as the task's Writer line in "
                     "docs/PLAN.md says")
         return None
-    for role, name in MODEL_ROLES.items():
-        if role == "writer" or started != f"safecracker:{name}":
-            continue
-        wanted, got = config["models"].get(role), tool_input.get("model")
-        if wanted and got != wanted:
-            return (f'the owner set models.{role} to "{wanted}" in .safecracker/config.json: '
-                    f'start safecracker:{name} with model "{wanted}"')
-        if not wanted and got:
-            return (f"only the owner picks the {role}'s model: start safecracker:{name} without a model, "
-                    f"or ask the owner to set models.{role} in .safecracker/config.json")
+    if started == "safecracker:code-reviewer":
+        allowed = reviewer_models(config)
+        got = tool_input.get("model") or REVIEWER_DEFAULT
+        if got not in allowed:
+            listed = " or ".join(f'"{m}"' for m in allowed)
+            return (f'"{got}" isn\'t one the owner allows for the reviewer: start safecracker:code-reviewer with '
+                    f"model {listed} (models.reviewer in .safecracker/config.json), as the task's Reviewer line "
+                    "in docs/PLAN.md says")
     return None
+
+
+FROZEN_REASON = ("{path} is a frozen acceptance test for this task: make the code pass it, don't change it. "
+                 "If the test itself is wrong, stop and say why in your summary; the Planner decides.")
+
+
+def frozen_reason(tool_input, project, dc_dir, agent_id):
+    """The implementing writer may not edit the acceptance tests frozen for its branch."""
+    path = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
+    if path and frozen_tests.blocks_edit(dc_dir, project, current_branch(project), resolve(project, path), agent_id):
+        return FROZEN_REASON.format(path=PurePath(path).name)
+    return None
+
+
+def track_tests_phase(tool_input, project, dc_dir):
+    """A tests-only writer run opens the branch's frozen tests to it; the implementing writer closes them."""
+    branch = current_branch(project)
+    if tool_input.get("subagent_type") == "safecracker:code-writer":
+        prompt = tool_input.get("prompt") or ""
+        frozen_tests.set_open(dc_dir, branch, prompt.lstrip().startswith(frozen_tests.TESTS_MARKER))
+    elif isinstance(tool_input.get("to"), str):
+        entry = frozen_tests.record(dc_dir, branch)
+        if tool_input["to"].strip() in entry.get("tests_writers", []):
+            frozen_tests.set_open(dc_dir, branch, True)
+        elif entry.get("open"):
+            frozen_tests.set_open(dc_dir, branch, False)
 
 
 FRESH_NAMES_FILE = "fresh-agents.json"  # names given to reviewers and consultants, in STATE_DIR
@@ -1059,12 +1085,17 @@ def main(argv=None):
         reason = search_tool_reason(tool, tool_input, project, consultant)
     elif tool in FILE_TOOLS:
         reason = file_tool_reason(tool_input, project, consultant)
+        if not reason and agent.endswith("code-writer") and dc_dir.is_dir():
+            reason = frozen_reason(tool_input, project, dc_dir, data.get("agent_id"))
     elif tool in AGENT_TOOLS:
         reason = agent_reason(tool_input, config)
         if not reason and dc_dir.is_dir():
             remember_fresh_name(tool_input, dc_dir)
+            track_tests_phase(tool_input, project, dc_dir)
     elif tool == "SendMessage":
         reason = continue_reason(tool_input, dc_dir)
+        if not reason and dc_dir.is_dir():
+            track_tests_phase(tool_input, project, dc_dir)
     elif tool in WEB_TOOLS:
         reason = web_reason(tool, tool_input, agent, consultant)
     if reason:

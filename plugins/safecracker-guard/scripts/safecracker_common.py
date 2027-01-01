@@ -35,6 +35,8 @@ MODEL_ROLES = {"writer": "code-writer", "reviewer": "code-reviewer"}
 
 MODEL_STRENGTH = ("haiku", "sonnet", "opus", "fable")  # weakest first, for escalation
 DEFAULT_WRITER_MODELS = ["sonnet", "opus"]
+DEFAULT_REVIEWER_MODELS = ["sonnet", "opus"]
+REVIEWER_DEFAULT = "opus"  # the reviewer agent's own model, used when the coordinator passes none
 
 
 def _writer_ok(value):
@@ -48,17 +50,23 @@ def _models_ok(value):
     if not isinstance(value, dict):
         return False
     for key, model in value.items():
-        if key == "writer":
-            if not _writer_ok(model):
-                return False
-        elif key != "reviewer" or not isinstance(model, str) or model not in MODEL_ALIASES:
+        if key not in ("writer", "reviewer") or not _writer_ok(model):
             return False
     return True
 
 
 def writer_models(config):
     """The models the coordinator may start the writer on, weakest first."""
-    chosen = config["models"].get("writer", DEFAULT_WRITER_MODELS)
+    return _model_list(config, "writer", DEFAULT_WRITER_MODELS)
+
+
+def reviewer_models(config):
+    """The models the coordinator may start the reviewer on, weakest first."""
+    return _model_list(config, "reviewer", DEFAULT_REVIEWER_MODELS)
+
+
+def _model_list(config, role, default):
+    chosen = config["models"].get(role, default)
     chosen = [chosen] if isinstance(chosen, str) else list(chosen)
     return sorted(chosen, key=MODEL_STRENGTH.index)
 
@@ -73,8 +81,8 @@ CONFIG_SPEC = {
     # How full the coordinator's context gets before Claude Code compacts it. Every turn re-sends the whole
     # conversation, so a smaller window means smaller requests; 100,000 is Claude Code's minimum.
     "compact_window": (200000, lambda v: _int_in(v, 100000, 1000000), "an integer from 100000 to 1000000"),
-    "models": ({}, _models_ok, 'an object with "writer" set to a model or a list of models, and/or '
-               '"reviewer" set to a model; the models are ' + ", ".join(MODEL_ALIASES[:-1]) + " and "
+    "models": ({}, _models_ok, 'an object with "writer" and/or "reviewer", each set to a model or a list '
+               'of models; the models are ' + ", ".join(MODEL_ALIASES[:-1]) + " and "
                + MODEL_ALIASES[-1]),
 }
 
@@ -142,6 +150,24 @@ def safecracker_dir(project):
     """
     path = project / SAFECRACKER_DIR
     return path if path.is_dir() else None
+
+
+def read_runs(dc_dir):
+    """Every entry in .safecracker/runs.jsonl that parses, oldest first."""
+    path = Path(dc_dir) / RUNS_FILE
+    out = []
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict):
+            out.append(entry)
+    return out
 
 
 def append_run(dc_dir, entry):

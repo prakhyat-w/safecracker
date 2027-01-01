@@ -21,6 +21,10 @@ The [README](../README.md) covers what the crew does. This page covers what's in
 | `hooks/` + `scripts/capture_message.py` | | Saves the Planner's last three replies for the Fixer. |
 | `hooks/` + `scripts/pr_log.py` | | Adds each pull request to the journal, and flags one opened without an approved review. |
 | `scripts/consult_context.py` | | Gathers what the Fixer sees: its memory, its recent consults and an index of the older ones, the Planner's replies, the repository's state and open pull requests. |
+| `scripts/detect_checks.py` | | Finds the project's test, lint and type-check commands for `check.sh`, from its files. |
+| `scripts/frozen_tests.py` | | Acceptance tests written first: freezes them after a tests-only run, and tells the guard and the gate which files the implementer can't change. |
+| `skills/decisions/` + `scripts/decisions.py` | | `/safecracker:decisions`: the plan's open decisions, blocking first; the Planner records the owner's answers. |
+| `skills/noise/` + `scripts/noise.py` | | `/safecracker:noise`: the owner marks a finding as noise; stats and the next review use it. |
 | `scripts/run.sh` | | Finds Python for every hook and skill, on Linux, macOS and Windows. |
 | `plugins/safecracker-guard/` | | SafeCracker Guard: `guard.py` on its own, run with `--standalone` so it works in every repo. `tools/build_guard.py` copies the scripts in. |
 
@@ -35,6 +39,8 @@ Before every Bash, Read, Grep, Glob, Write, Edit, WebFetch, WebSearch, Agent and
 - writing to `.safecracker/consultant/`, the Fixer's memory and archive, which only the hooks do
 - web search and fetch by the Planner, the Hands or the Inspector (only the Fixer uses the web)
 - starting the Hands on a model that isn't in `models.writer` (by default Sonnet or Opus), or the Inspector on a model other than `models.reviewer`, or on any model the Planner picks itself when that's unset
+- the Hands editing an acceptance test frozen for the branch, with Write or Edit, unless it's a tests-only run (shell edits are caught by the test gate's hash check)
+- starting the Inspector on a model that isn't in `models.reviewer` (by default Sonnet or Opus)
 - continuing the Inspector or the Fixer with SendMessage, so each review and consult starts from fresh context (continuing the Hands across fix rounds is allowed)
 
 With `--standalone`, as SafeCracker Guard runs it, it does all of this in every project, using `.safecracker/config.json` if there is one and the defaults otherwise. It never creates `.safecracker/`, since SafeCracker's other hooks switch on when that folder exists.

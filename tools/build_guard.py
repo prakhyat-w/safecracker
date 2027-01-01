@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = ("guard.py", "safecracker_common.py", "consult_memory.py", "run.sh")
+FILES = ("guard.py", "safecracker_common.py", "consult_memory.py", "frozen_tests.py", "run.sh")
 TARGET = ROOT / "plugins" / "safecracker-guard" / "scripts"
 
 

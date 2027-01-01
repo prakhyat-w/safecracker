@@ -2,6 +2,21 @@
 
 All notable changes to SafeCracker, called devcrew before 0.6.0. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] - 2027-01-01
+
+### Added
+- **Acceptance tests first, then frozen.** Each task that changes behavior gets a `Tests:` line in PLAN.md. A writer run whose prompt starts with `Acceptance tests only.` writes just those tests, which must fail; when it finishes, the stop hook freezes the test files it changed (paths and hashes in `.safecracker/state/frozen-tests.json`). The Planner commits them, then a new writer implements the task. The guard blocks that writer's Write and Edit calls on frozen files, and the test gate fails the task if one changed, which also catches shell edits. A frozen test changes only through another tests-only run, which the journal records.
+- **`/safecracker:init` writes a working test gate.** It reads `pyproject.toml`, `package.json`, `Cargo.toml` and `go.mod` and writes `check.sh` with the project's tests, linters and type checks (`pytest`, `ruff`, `mypy`, `uv` or Poetry when they have a lock file; `npm`, `pnpm`, `yarn` or `bun` scripts and `tsc`; `cargo test`, `clippy`, `cargo fmt`; `go vet`, `go test`, `gofmt`). It never overwrites a `check.sh` you changed, and says what it found either way.
+- **`/safecracker:decisions`.** Decisions in PLAN.md are numbered (`D12 · pending · date · task: …`) with a status: `blocking` only for security, data, money, public interfaces, scope or hard-to-undo choices; `pending` for the rest, on the safer option; `accepted`, `rejected` or `replaced by D<n>` once answered. The skill lists the open ones, blocking first, and the Planner records the owner's answers word for word. Older `Assumption N (pending: …)` lines are read too. New and cleared sessions are told how many are open.
+- **`/safecracker:noise`.** The owner marks a finding as noise with a reason. Stats show findings marked as noise and the share that was useful, per category; the Inspector reads the reasons from `.safecracker/state/noise.md` before each review.
+- **New and still-open findings.** From the second round, the Inspector gets the last round's findings, labels each one `(new)` or `(still open: #n)`, and lists what's fixed. A finding still open after two fix rounds goes to the owner instead of another round. Stats count how many findings came back.
+- **A reviewer model per task.** `models.reviewer` takes a list like `models.writer`, by default `["sonnet", "opus"]`. The plan's `Reviewer:` line picks Sonnet only for changes with no code that runs; anything else, and anything touching security, gets Opus.
+
+### Changed
+- The Inspector doesn't report what the project's linters and type checker catch.
+- Reviewer findings in the run log keep their text (`items`), so they can be marked later.
+- `templates/config.json` lists both model lists.
+
 ## [0.8.0] - 2026-12-30
 
 ### Added

@@ -2,7 +2,7 @@
   "name": "safecracker-guard",
   "displayName": "SafeCracker Guard",
   "description": "Hooks that stop coding agents from pushing to main, force-pushing, merging pull requests or reading your .env files. Works with plain Claude Code or any workflow plugin, and fails closed.",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "author": {
     "name": "Prakhyat Wadhwa"
   },

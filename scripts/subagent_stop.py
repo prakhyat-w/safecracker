@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 
+import frozen_tests
 from consult_memory import remember
 from safecracker_common import (
     CONSULT_FILE,
@@ -35,6 +36,8 @@ FINDING_MAX_CHARS = 400
 VERDICT = re.compile(r"VERDICT:\s*\**\s*(APPROVED|CHANGES REQUIRED)", re.IGNORECASE)
 FINDING = re.compile(r"^\s*\d+\.\s*\[([A-Za-z-]+)\]", re.MULTILINE)
 NUMBERED_LINE = re.compile(r"^\s*\d+\.\s+\S.*$", re.MULTILINE)
+# A finding's label, right after its category: "1. [bug] (new) ..." or "2. [tests] (still open: #3) ...".
+STILL_OPEN = re.compile(r"^\s*\d+\.\s*\[[A-Za-z-]+\]\s*\(\s*still open", re.MULTILINE | re.IGNORECASE)
 # The reviewer's "Optional (non-blocking, max 3):" heading, not the word inside a finding.
 OPTIONAL_HEADING = re.compile(r"^\W*Optional\W*(?:\(|:|$)", re.MULTILINE)
 CONSULT_VERDICT = re.compile(r"^\W*Verdict:\W*(AGREE WITH CHANGES|AGREE|DISAGREE)\b",
@@ -198,21 +201,45 @@ def main():
         entry["verdict"], entry["findings"] = parse_review(message)
         if not message:
             entry["reply_missing"] = True
-        append_run(dc_dir, entry)
         items = finding_lines(message) if entry["verdict"] != "APPROVED" else []
+        if items:
+            entry["items"] = items  # so the owner can mark one as noise by its number
+            entry["still_open"] = len(STILL_OPEN.findall(must_fix_section(message)))
+        append_run(dc_dir, entry)
         append_journal(dc_dir, entry["branch"], f"{'Owner review' if owner else 'Review'}: {entry['verdict']}",
                        "\n".join(items) if items else "")
+        return 0
+
+    branch = entry["branch"]
+    if first_user_text(data.get("agent_transcript_path")).lstrip().startswith(frozen_tests.TESTS_MARKER):
+        # A tests-only run: its tests are meant to fail, so there's no gate. Freeze what it wrote.
+        frozen, other = frozen_tests.freeze(dc_dir, project, branch, data.get("agent_id"))
+        entry.update(kind="tests", frozen=frozen, diff=diff_stats(project))
+        append_run(dc_dir, entry)
+        body = "\n".join(f"- `{p}`" for p in frozen) or "No test files were changed, so nothing was frozen."
+        if other:
+            body += ("\n\nAlso changed, not frozen because they don't look like tests: "
+                     + ", ".join(f"`{p}`" for p in other))
+        append_journal(dc_dir, branch, f"Acceptance tests frozen ({len(frozen)} file(s))", body)
         return 0
 
     config, _ = load_config(dc_dir)
     max_attempts = config["gate_max_attempts"]
     state_path, attempt = gate_attempt(dc_dir, data.get("agent_id"))
-    gate, output = run_check(project, dc_dir, config["gate_timeout_seconds"])
+    changed = frozen_tests.problems(dc_dir, project, branch)
+    if changed:
+        gate = "fail"
+        output = ("These acceptance tests were frozen for this task and have changed: "
+                  + ", ".join(changed) + ". Put them back as they were (if the Planner committed them: "
+                  "`git checkout HEAD -- <file>`) and make the code pass them. If a test is wrong, say "
+                  "which and why in your summary instead of changing it.")
+        entry["frozen_changed"] = changed
+    else:
+        gate, output = run_check(project, dc_dir, config["gate_timeout_seconds"])
     entry.update(gate=gate, attempt=attempt, diff=diff_stats(project))
     send_back = gate == "fail" and attempt < max_attempts
     entry["sent_back"] = send_back
     append_run(dc_dir, entry)
-    branch = entry["branch"]
     if send_back:
         append_journal(dc_dir, branch,
                        f"Test gate sent the writer back (attempt {attempt} of {max_attempts})",
@@ -232,7 +259,7 @@ def main():
             "reason": (
                 f"safecracker quality gate failed (attempt {attempt} of {max_attempts}). "
                 "Fix the failures below, then finish again. Do not weaken or skip tests "
-                f"to pass.\n\n$ sh .safecracker/check.sh\n{output}"
+                "to pass.\n\n" + (output if changed else f"$ sh .safecracker/check.sh\n{output}")
             ),
         }))
     else:
