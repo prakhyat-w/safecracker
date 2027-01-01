@@ -19,6 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import detect_checks
 from safecracker_common import load_config, read_config_file
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
@@ -35,6 +36,37 @@ def copy_if_missing(src, dest, done):
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(src, dest)
     done.append(f"created {dest}")
+
+
+def write_check(project, check, done):
+    """Write .safecracker/check.sh from the project's own test and lint commands.
+
+    A missing check.sh, or one that's still the placeholder, gets the detected commands (or the
+    placeholder when nothing is found). One the owner has written is never touched; init only says
+    what it would use.
+    """
+    commands, notes = detect_checks.detect(project)
+    existing = check.read_text(encoding="utf-8", errors="replace") if check.is_file() else None
+    if existing is not None and not detect_checks.is_placeholder(existing):
+        done.append("kept existing check.sh")
+        if commands:
+            done.append("detected " + "; ".join(f"`{c}`" for c in commands)
+                        + ". Your check.sh wasn't changed: add any of these it's missing")
+        return
+    check.parent.mkdir(parents=True, exist_ok=True)
+    if not commands:
+        if existing is None:
+            shutil.copyfile(TEMPLATES / "check.sh", check)
+            done.append(f"created {check}: no tests or linters found, so it's a placeholder. "
+                        "Put your checks in it: the test gate runs it after every change")
+        else:
+            done.append("check.sh is still the placeholder, and no tests or linters were found to put in it")
+        return
+    check.write_text(detect_checks.script(commands), encoding="utf-8")
+    done.append(f"{'created' if existing is None else 'replaced the placeholder in'} {check} with: "
+                + "; ".join(f"`{c}`" for c in commands)
+                + ". Run `sh .safecracker/check.sh` once to confirm it passes, and edit it if something's off")
+    done += [f"note: {n}" for n in notes]
 
 
 def set_default_agent(project, done):
@@ -155,7 +187,7 @@ def main(argv=None):
     done = []
     migrate_legacy(project, done)
     check = project / ".safecracker" / "check.sh"
-    copy_if_missing(TEMPLATES / "check.sh", check, done)
+    write_check(project, check, done)
     check.chmod(check.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     copy_if_missing(TEMPLATES / "config.json", project / ".safecracker" / "config.json", done)
     copy_if_missing(TEMPLATES / "CLAUDE.md", project / "CLAUDE.md", done)

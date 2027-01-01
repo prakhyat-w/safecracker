@@ -9,7 +9,7 @@ import pytest
 from conftest import ROOT, git
 
 PLUGIN = ROOT / "plugins" / "safecracker-guard"
-COPIED = ("guard.py", "safecracker_common.py", "consult_memory.py", "run.sh")
+COPIED = ("guard.py", "safecracker_common.py", "consult_memory.py", "frozen_tests.py", "run.sh")
 
 
 def guard(project, tool, standalone=True, **tool_input):

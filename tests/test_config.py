@@ -127,7 +127,7 @@ def test_models_setting_is_read(repo):
 @pytest.mark.parametrize("models", [
     {"writer": "gpt-5"}, {"writer": "claude-opus-5-5"}, {"writer": "inherit"},
     {"consultant": "opus"}, ["opus"], {"writer": []}, {"writer": ["opus", "opus"]},
-    {"writer": ["opus", "gpt-5"]}, {"reviewer": ["opus", "sonnet"]},
+    {"writer": ["opus", "gpt-5"]}, {"reviewer": ["opus", "opus"]}, {"reviewer": []},
 ])
 def test_bad_models_fall_back_with_a_warning(repo, models):
     write_config(repo, models=models)
@@ -157,10 +157,23 @@ def test_the_writer_must_start_on_the_owners_model(repo):
     for model in (None, "sonnet"):
         proc = run_hook("guard.py", agent("safecracker:code-writer", model), repo)
         assert proc.returncode == 2 and 'model "opus"' in proc.stderr
-    # The reviewer has no setting, so it still runs on its own default.
-    assert run_hook("guard.py", agent("safecracker:code-reviewer"), repo).returncode == 0
+    # The reviewer has no setting, so the Planner may pick Sonnet or Opus per task, or leave its default (Opus).
+    for model in (None, "sonnet", "opus"):
+        assert run_hook("guard.py", agent("safecracker:code-reviewer", model), repo).returncode == 0
+    proc = run_hook("guard.py", agent("safecracker:code-reviewer", "haiku"), repo)
+    assert proc.returncode == 2 and '"haiku" isn\'t one the owner allows for the reviewer' in proc.stderr
+
+
+def test_a_reviewer_setting_limits_the_choice(repo):
+    write_config(repo, models={"reviewer": "opus"})
+    assert run_hook("guard.py", agent("safecracker:code-reviewer"), repo).returncode == 0  # its default is Opus
     proc = run_hook("guard.py", agent("safecracker:code-reviewer", "sonnet"), repo)
-    assert proc.returncode == 2 and "only the owner picks" in proc.stderr
+    assert proc.returncode == 2 and 'model "opus"' in proc.stderr
+    write_config(repo, models={"reviewer": ["sonnet"]})
+    proc = run_hook("guard.py", agent("safecracker:code-reviewer"), repo)
+    assert proc.returncode == 2 and '"opus" isn\'t' in proc.stderr
+    from safecracker_common import reviewer_models
+    assert reviewer_models({"models": {}}) == ["sonnet", "opus"]
 
 
 def test_writer_models_are_ordered_weakest_first(repo):

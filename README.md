@@ -25,15 +25,17 @@ SafeCracker is a [Claude Code](https://code.claude.com) plugin that turns your b
 
 ![The Planner (safecracker:coordinator), the Hands (safecracker:code-writer), the Inspector (safecracker:code-reviewer), the Fixer (safecracker:consultant), and you, the Boss](assets/crew.png)
 
-The Inspector is the one that matters. It runs on Opus at high effort by default, can't edit anything, and only sees the task and the diff, never the writer's opinion of its own work. Every finding has to name a file and a line, and a category: `bug`, `security`, `acceptance`, `tests`, `slop`, `scope`, `deps` or `consistency`.
+The Inspector is the one that matters. It runs on Opus at high effort for anything with code in it, can't edit anything, and only sees the task and the diff, never the writer's opinion of its own work. Every finding has to name a file and a line, and a category: `bug`, `security`, `acceptance`, `tests`, `slop`, `scope`, `deps` or `consistency`.
 
 ## How the job goes
 
 ![You write the brief, the Planner plans the task, the Hands write the change, the test gate must pass, the Inspector reviews, and a pull request goes to you to merge. Failing tests and CHANGES REQUIRED both send the work back to the Hands.](assets/job.png)
 
-- **The tests are enforced, not requested.** When the Hands finish, a hook runs your checks. If they fail, the work goes straight back with the failing output, up to 3 times. An instruction can't skip it.
-- **The Inspector sends back what tests miss.** Its must-fix list goes to the Hands, for up to 4 fix rounds before you're asked to decide. The same Hands fix it, so they keep what they learned; the Inspector starts fresh every round.
-- **Each task gets the model it needs.** The plan names a writer model for every task: Sonnet for simple, mechanical changes, Opus for the rest. A task that keeps failing moves up to Opus.
+- **The acceptance tests come first, and they're frozen.** For every task that changes behavior, one run of the Hands writes only the tests the plan names, and they must fail. A hook freezes them, and a new run of the Hands has to make them pass without touching them: the guard blocks edits, and the test gate checks each file is unchanged. So "done" is decided before the code exists, by tests the code's author can't weaken.
+- **The tests are enforced, not requested.** When the Hands finish, a hook runs your checks. `/safecracker:init` writes them from your project: `pytest`, `ruff`, `mypy`, your `npm` scripts, `cargo`, `go test`. If they fail, the work goes straight back with the failing output, up to 3 times. An instruction can't skip it.
+- **The Inspector sends back what tests miss.** Its must-fix list goes to the Hands, for up to 4 fix rounds before you're asked to decide. The same Hands fix it, so they keep what they learned; the Inspector starts fresh every round, marks each finding new or still open, and lists what got fixed. A finding still open after two fix rounds comes to you instead of another round.
+- **Each task gets the models it needs.** The plan names a writer and a reviewer model for every task: Sonnet for simple, mechanical changes, Opus for the rest, and always Opus to review code. A task that keeps failing moves up to Opus.
+- **Decisions wait for you only when they should.** The Planner numbers every decision in the plan. Security, data, money, public interfaces and scope wait for your answer; everything else goes ahead on the safer option, and you answer a batch at once with `/safecracker:decisions`.
 - **Every pull request ends with you.** The crew opens it. Only you merge it.
 
 ## Caught in the wild
@@ -124,6 +126,8 @@ For a new project:
 | Command | What it does |
 |---|---|
 | `/safecracker:init` | Sets up a repository. Safe to run again. |
+| `/safecracker:decisions [answers]` | Lists the plan's open decisions, blocking ones first. Answer several at once: `approve D12 D13, reject D14: too slow`. |
+| `/safecracker:noise <branch> [round <r>] #<n>: <why>` | Marks one of the Inspector's findings as noise. Stats show how many in each category were worth it, and the next review reads your reasons. |
 | `/safecracker:review [PR or focus]` | The Inspector reviews the current branch, or a pull request by number, with no plan or task needed. |
 | `/safecracker:consult [question]` | The Fixer's second opinion on the Planner's latest reply, or on whatever you ask. |
 | `/safecracker:brief [idea or change]` | Has the Fixer draft `docs/BRIEF.md`, or update the brief you have. |
@@ -201,14 +205,16 @@ The 19 unrecorded tasks come from an earlier version that couldn't always read t
 | `protected_branches` | `[]` | Branches the crew can't push to, besides `main`, `master` and the default branch. |
 | `allow_force_with_lease` | `false` | Lets the crew run `git push --force-with-lease` on feature branches, for example after a rebase. `--force` stays blocked. |
 | `compact_window` | `200000` | How many tokens the Planner's session may reach before Claude Code compacts it (100,000 to 1,000,000). `/safecracker:init` writes it to `.claude/settings.json` as `autoCompactWindow`. |
-| `models` | `{"writer": ["sonnet", "opus"]}` | The models the Hands may run on, and the Inspector's model. `writer` takes one model or a list; `reviewer` takes one. The choices are `sonnet`, `opus`, `haiku` and `fable`. Without a `reviewer`, the Inspector runs on Opus. |
+| `models` | `{"writer": ["sonnet", "opus"], "reviewer": ["sonnet", "opus"]}` | The models the Hands and the Inspector may run on. Each takes one model or a list. The choices are `sonnet`, `opus`, `haiku` and `fable`. |
 
 ### Picking the models
 
-By default the Planner picks the writer's model per task, from Sonnet and Opus. Each task in `docs/PLAN.md` gets a line such as `Writer: sonnet (one file, the test is given)`:
+By default the Planner picks the writer's and the reviewer's model per task, from Sonnet and Opus. Each task in `docs/PLAN.md` gets lines such as `Writer: sonnet (one file, the test is given)` and `Reviewer: opus (changes the parser)`. For the writer:
 
 - **Sonnet** only for simple, mechanical changes: docs, config, a rename, a version bump, a small change that copies an existing pattern, or tests that follow existing ones.
 - **Opus** for everything else: new logic, more than a couple of files, and anything touching security, auth, secrets, parsing untrusted input, concurrency or data migrations. Another review round costs more than the stronger model, so when in doubt, it's Opus.
+
+The reviewer is picked more strictly, because the review is what catches mistakes: Sonnet only reviews changes to docs, comments, config values or version numbers, with no code that runs. Everything else gets Opus, and a task that turns out to change code is reviewed again on Opus before its pull request.
 
 A task moves up a model, with new Hands, when the test gate sends it back twice or the Inspector finds a `bug` or `security` problem. It never moves down. Between those, the same Hands fix each round, continued with their context. The Inspector and the Fixer always start fresh: the guard blocks continuing them.
 
@@ -218,13 +224,13 @@ To change the choices, list the ones you allow, weakest first or not:
 { "models": { "writer": ["haiku", "sonnet", "opus"] } }
 ```
 
-One model, such as `{"writer": "opus"}`, turns the choice off. Haiku isn't in the default list because a send-back costs more than it saves, but it can take docs and one-line fixes if you add it. The rules don't adapt on their own: `/safecracker:stats` shows how each model's tasks did, first-review approvals, rounds and escalations, so you can tune the list.
+One model, such as `{"writer": "opus"}` or `{"reviewer": "opus"}`, turns the choice off. Haiku isn't in the default list because a send-back costs more than it saves, but it can take docs and one-line fixes if you add it. The rules don't adapt on their own: `/safecracker:stats` shows how each model's tasks did, first-review approvals, rounds and escalations, so you can tune the list.
 
 The Planner passes the model each time it starts the Hands or the Inspector, and the guard blocks a start on a model you didn't allow, so the setting holds and updates don't touch it. Effort stays as each agent's file sets it, and the Fixer keeps its own model, because you start it with `/safecracker:consult`, not the Planner.
 
 A stronger writer doesn't make the Inspector less useful. The review catches what the writer was sure about because it starts from fresh context and can't edit anything, not because it runs on a bigger model.
 
-Without the file, the defaults apply. A value out of range or an unknown key falls back to the default, with a warning in `/safecracker:init` and `/safecracker:consult`. The test gate is `.safecracker/check.sh`, a plain shell script you control; a non-zero exit fails it. The Planner's first task in a new repository fills it in.
+Without the file, the defaults apply. A value out of range or an unknown key falls back to the default, with a warning in `/safecracker:init` and `/safecracker:consult`. The test gate is `.safecracker/check.sh`, a plain shell script you control; a non-zero exit fails it. `/safecracker:init` writes it from your project's own files: tests (`pytest`, `npm test`, `cargo test`, `go test`), linters (`ruff`, your `lint` script, `clippy`, `go vet`) and type checks (`mypy`, `tsc`). It only reads your files, and never overwrites a `check.sh` you've changed. Linters belong there so the Inspector doesn't spend findings on what they catch. In a new repository with nothing to detect, the Planner's first task fills it in.
 
 ### Keeping the Planner's costs down
 
@@ -235,6 +241,28 @@ The biggest token cost isn't writing or reviewing. It's the Planner re-reading i
 - **`/clear` after each merge.** The Planner suggests it once PLAN.md is up to date. When a session starts, clears or compacts, a hook hands it the branch, the plan's progress and the latest journal entries, so it picks up the next task without the old history.
 
 `/safecracker:stats` shows the Planner's input tokens per task and how large its sessions grew, so you can see whether it's working.
+
+## Your decisions, in a batch
+
+The Planner numbers every decision in `docs/PLAN.md`: `D12 · pending · 2026-12-30 · task 23: …`. Only a few kinds wait for you, marked `blocking`: security or privacy, losing or migrating data, spending money, changing a public interface or the scope, and anything hard to undo. The rest are `pending`: the Planner takes the safer option, says which, and keeps working.
+
+`/safecracker:decisions` lists the open ones, blocking first. Answer as many as you like in one message:
+
+```text
+/safecracker:decisions approve D12 D13, reject D14: the cap stays at 100, D15: option B
+```
+
+The Planner records each answer under its decision, in your exact words and dated, marks older decisions `replaced by` newer ones, and tells you what has to change. Plans written before 0.9.0, with lines like `Assumption 59 (pending: …)`, are read too. A new or cleared session is told how many decisions are open.
+
+## Was the finding worth it?
+
+When an Inspector finding was wrong, or not worth a round, mark it:
+
+```text
+/safecracker:noise feat/21-redaction round 2 #3: the caller already checks this
+```
+
+The mark goes in the journal and the run log. `/safecracker:stats` then shows, per category, how many findings you marked, so "is blocking on `slop` worth it?" has a number behind it. Your reasons are saved in `.safecracker/state/noise.md`, and the Inspector reads them before every review, so the same kind of finding doesn't come back. Findings from before 0.9.0 didn't keep their text, so only newer ones can be marked.
 
 ## Ask the Inspector yourself
 
@@ -277,6 +305,10 @@ SafeCracker runs on your machine, and its hooks only act in repositories with a 
 - **At the end of each turn:** `scripts/session_usage.py` reads Claude Code's local transcript to count tokens, and `scripts/capture_message.py` saves the Planner's last three replies to `.safecracker/state/`.
 - **When a session starts, clears or compacts:** `scripts/session_start.py` reads `docs/PLAN.md`, `.safecracker/journal.md` and the current branch, and adds a few lines on where the work stands.
 - **Before Claude Code compacts a session:** `scripts/compact_notes.py` tells it what the summary must keep.
+- **When you run `/safecracker:init`:** `scripts/detect_checks.py` reads `pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod` and their config files to write `check.sh`. It runs nothing.
+- **When a tests-only run of the Hands finishes:** `scripts/subagent_stop.py` records the test files it changed, with their hashes, in `.safecracker/state/frozen-tests.json`. The guard and the test gate check the implementer against it.
+- **When you run `/safecracker:decisions`:** `scripts/decisions.py` reads `docs/PLAN.md`. The Planner writes your answers into it.
+- **When you run `/safecracker:noise`:** `scripts/noise.py` reads the run log, and adds your mark to it, to the journal and to `.safecracker/state/noise.md`.
 - **When you run `/safecracker:review`:** `scripts/review_context.py` reads the branch, its commits and changed files, `git status`, and the open pull requests with `gh pr list`.
 - **When you run `/safecracker:consult` or `/safecracker:brief`:** `scripts/consult_context.py` reads those saved replies, the Fixer's memory and archive, `git status` and `git log`, and lists open pull requests with `gh pr list`.
 - **When you run `/safecracker:import-history`:** `scripts/import_consults.py` reads Claude Code's local transcripts for this project (in `~/.claude/projects/`) and `.safecracker/journal.md`, and writes what it finds to the archive.

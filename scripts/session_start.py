@@ -8,6 +8,8 @@ the old history to pick up the next task.
 import re
 import sys
 
+import decisions
+
 from safecracker_common import (
     JOURNAL_FILE,
     current_branch,
@@ -66,6 +68,10 @@ def main():
     if journal:
         lines.append("- Latest journal entries in .safecracker/journal.md, oldest first:")
         lines += [f"  - {h}" for h in journal]
+    open_decisions, blocking = decisions.open_counts(project)
+    if open_decisions:
+        lines.append(f"- Open decisions in docs/PLAN.md: {open_decisions} ({blocking} blocking). "
+                     "The owner can answer them with /safecracker:decisions.")
     lines.append("- Open PRs: run `gh pr list` before starting new work.")
     print("\n".join(lines))
     return 0
